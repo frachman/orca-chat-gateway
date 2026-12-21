@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { isAllowedDm, isAllowedGroup } from '../src/allowlist.js';
+import { buildDigest } from '../src/digest/builder.js';
+import { correlate } from '../src/orca/orchestrator.js';
+import { log } from '../src/logger.js';
+const config={ownerJids:['+628123@s.whatsapp.net'],groups:[{name:'Team',jid:'1203@g.us'}]} as never;
+test('allowlist normalizes JIDs',()=>{assert.equal(isAllowedDm('628123@s.whatsapp.net',config),true);assert.equal(isAllowedGroup(' 1203@g.us ',config),true);assert.equal(isAllowedDm('628999@s.whatsapp.net',config),false);});
+test('correlates bot replies by payload.requestId (thread_id must agree, status type only)',()=>{assert.equal(correlate([{payload:{requestId:'abc',botAnswer:true}},{payload:{requestId:'abc',botAnswer:true},thread_id:'abc',type:'status'},{thread_id:'abc'},{payload:{requestId:'abc',botAnswer:true},thread_id:'zzz'},{payload:{requestId:'abc',botAnswer:true},type:'question'},{payload:{requestId:'other',botAnswer:true}}],'abc').length,2);});
+test('digest detects gaps and respects byte cap',()=>{const r=buildDigest([{group:'Team',sender:'A',text:'hello',timestamp:'2026-01-01T00:00:00Z'},{group:'Team',sender:'B',text:'world '.repeat(80),timestamp:'2026-01-01T10:00:00Z'}],new Date('2025-12-31'),new Date('2026-01-02'),400);assert.equal(r.gapDetected,true);assert.ok(Buffer.byteLength(r.text)<=400);});
+test('logger never writes bodies or text values',()=>{let output='';const old=process.stdout.write;process.stdout.write=((chunk: string|Uint8Array)=>{output+=chunk;return true;}) as typeof process.stdout.write;try{log('inbound',{waMsgId:'id',text:'PRIVATE BODY',token:'secret'});}finally{process.stdout.write=old;}assert.equal(output.includes('PRIVATE BODY'),false);assert.equal(output.includes('secret'),false);});

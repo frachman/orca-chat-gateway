@@ -1,0 +1,42 @@
+# Ban-risk review (Baileys 7.2.4)
+
+The short version: there is no way to make unofficial WhatsApp automation risk-free. This review lists what the gateway does to avoid looking abusive; it does not remove the risk of restriction or a ban.
+
+Goal: the dedicated number must not look like an abusive client. This review checks the gateway against the behaviors WhatsApp is known to penalize, with evidence from `node_modules/baileys` (7.2.4) and our code. Line numbers are as of this change.
+
+## Pairing flow (root cause of the failed owner pairing)
+
+Baileys 7.2.4 evidence:
+
+- `lib/Socket/socket.js` `CB:iq,,pair-success` handler: after the phone accepts, Baileys runs `configureSuccessfulPairing`, emits `creds.update` with `me`, `account`, `signalIdentities`, `platform`, then `connection.update { isNewLogin: true }` and logs "pairing configured successfully, expect to restart the connection...".
+- `lib/Utils/generics.js` `getErrorCodeFromStreamError`: the server's `<stream:error code="515">` becomes `DisconnectReason.restartRequired` (515).
+- `lib/Socket/socket.js` `onConnectionEnd`: with `autoConnect` (the default, which we use) any end calls `end()`, which destroys the socket (`ev.removeAllListeners`, `ev.destroy()`). The socket can never reach `open` again; a new one is required.
+- `lib/Utils/reconnect.js` `defaultReconnectPolicy` (only for `autoConnect: false`): "restart required (515, sent after pairing): reconnect at once".
+- Upstream `packages/baileys/Example/example.ts` (tag v7.2.4): `creds.update -> saveCreds()` for every update, and `startSock()` again on every close except `loggedOut`.
+- `creds.registered` is set to `true` only in the pairing-code flow (`lib/Socket/messages-recv.js`, `link_code_companion_reg` notification). In the QR flow it stays `false`; a completed QR pairing is identified by `creds.account` + `creds.me`.
+
+Before this change (`src/cli.ts` `link`, `src/whatsapp/pair.ts`): one socket, no `creds.update` listener (creds saved only on `open`), and 515 ignored (only 401/403/440/411 were handled). So the pair-success creds were never persisted, the destroyed socket never opened, and `link` timed out. The hypothesis was correct, with two additions: `registered` cannot be the linked criterion for QR pairing, and `realSocketDeps.makeSocket` dropped the resolved `version`, so the WhatsApp Web version fix from #5 never reached Baileys (it used its bundled default).
+
+Fix: `src/whatsapp/pair.ts` saves every `creds.update` (serialized), creates a new socket on 515 (max 3 restarts, all within `LINK_TIMEOUT_MS`), and reports linked only on `open` with `me` + `account` (+ `registered` for pairing code). `buildSocketOptions` in `src/whatsapp/baileysClient.ts` forwards `version`.
+
+## Checklist
+
+| Risk | Status | Evidence |
+| --- | --- | --- |
+| Unbounded reconnect loop | Fixed. `run`: exponential backoff 1s..30s + up to 25% jitter, hard cap 8 consecutive / 50 per process, then halt and exit 3. The consecutive counter resets only after 60s of sustained open, so an open/close flap halts after 8 reconnects instead of ~50 per minute (review S1). `link`: max 3 restarts (515 only), any other close ends the attempt. | `src/whatsapp/baileys.ts` `backoffDelay`, `scheduleReconnect`, `MAX_CONSECUTIVE_RECONNECTS`; `src/whatsapp/pair.ts` `restart`. Tests: `baileys-adapter.test.ts`, `pair.test.ts`. |
+| Reconnect after rejection | Fixed. 401 loggedOut, 403 forbidden, 440 connectionReplaced, 411 multideviceMismatch halt permanently (`connect()` refuses afterwards). Same set as Baileys' `FATAL_STATUS_CODES` in `lib/Utils/reconnect.js`. | `isFatalDisconnect`, `halt()` in `src/whatsapp/baileys.ts`. |
+| Registration loop outside `link` | Fixed. Before, `run`/`groups` on an unlinked session would get QR refs, close with 408 when they ran out, and reconnect forever. Now the adapter refuses to create a socket unless the saved creds have `me` **and** `account` (`isPairedCreds`, the inverse of Baileys' `!creds.me || pendingPairing` registration condition in `lib/Socket/socket.js`), and `run`/`groups`/`send-brief` check `creds.json` before connecting. Half-paired creds from a killed pairing-code `link` are refused too (review S2). | `src/whatsapp/baileys.ts` `openSocket`; `readSessionState` in `src/whatsapp/baileysClient.ts`. |
+| Rapid repeated QR/code requests | Fixed. One pairing code per `link` run (never re-requested after the restart). QR refresh is Baileys' own (server refs, then 408, which ends the attempt). Between runs: `LINK_COOLDOWN_MS` (15 min, min 5 min) and `LINK_MAX_ATTEMPTS_PER_DAY` (2, max 3), recorded in `DATA_DIR/link-attempts.json` with time, mode and outcome only. | `src/whatsapp/linkAttempts.ts`, `runLink` in `src/cli.ts`. |
+| Presence, sends, bulk queries during link/run | Verified. `markOnlineOnConnect: false` makes Baileys send `unavailable` presence on open (`lib/Socket/chats.js`, the same as WhatsApp Web in the background). `syncFullHistory: false`. `fireInitQueries` stays on: it runs `fetchProps`, `fetchBlocklist`, `fetchPrivacySettings` once per connection, as WhatsApp Web does, and turning it off would make the client less like WhatsApp Web. Our code never calls `sendPresenceUpdate`, `presenceSubscribe`, `onWhatsApp`, `profilePictureUrl` or `fetchStatus`. `groupFetchAllParticipating` is called only by the explicit `groups` command, once. No send happens during `link`. | `buildSocketOptions`; `grep` over `src/`. |
+| Browser fingerprint | Fixed constant `GATEWAY_BROWSER = ['wa-orca-gateway', 'Chrome', '1.0']`, shared by `link`, `run` and every reconnect. Baileys maps it to a known platform for the pairing-code companion (`getPairingCodePlatform`: unknown OS becomes `Mac OS`, browser `Chrome`). Do not change it after pairing. | `src/whatsapp/baileysClient.ts`. |
+| Deleting valid auth on error | Verified. Nothing in `src/` deletes auth files (the only `unlink` calls are for the lock file). An incomplete pairing-code attempt only clears `creds.me`/`creds.pairingCode` when `creds.account` is absent, so a completed pairing is never modified. | `rollbackIncomplete` in `src/whatsapp/pair.ts`; test "an incomplete pairing-code attempt is rolled back; a completed pairing is never touched". |
+| Two processes on one account | Fixed. `AUTH_DIR/.gateway.lock` (pid, command, start time, mode 0600) for `link`, `run`, `groups`, `send-brief`; a live holder makes the second process refuse, a dead pid is replaced under an exclusive takeover mutex with a re-check, so concurrent takeovers yield exactly one holder (review S3). | `src/whatsapp/sessionLock.ts`; `session-safety.test.ts`. |
+| Sends outside owner DM and briefs | Fixed (defense in depth). `sendText` refuses groups, broadcast/newsletter and any DM not in `OWNER_JIDS`. `sendBrief` accepts only `BRIEF_RECIPIENT`, an owner, or a `BRIEF_GROUP_ALLOWLIST` group. Callers: `DmLoop` (reply/timeout notice to the gated owner chat) and `processOutbox` (brief target from `resolveBriefTarget`). Monitored groups have no send path. | `src/whatsapp/baileys.ts`; `rate-limit.test.ts`. |
+| Group replies (F5) | Narrow, default off. `sendGroupReply` accepts only a `GROUP_REPLY_ALLOWLIST` group (never a monitored group), an owner as the answered sender, and a quote of a message in that group. Triggered only by an owner mention of the bot. Fixed commands, one rate-limited help text. Per-group cap `GROUP_REPLY_MAX_PER_WINDOW` (default 3 per 10 min, max 6), persisted plus in-memory, on top of the shared limiter. No unsolicited group messages, no mention pings, each mention id is accepted once (a crash between a send and recording it can repeat a reply; the cap bounds it). | `src/whatsapp/baileys.ts` `sendGroupReply`; `src/dmLoop.ts` `processGroup`/`sendGroup`; `group-reply.test.ts`. |
+| Send rate | Fixed. `DM_RATE_PER_MINUTE` was parsed but never enforced. Now one sliding-window limiter covers every send: N per 60s, 1.5s minimum gap, FIFO wait up to 120s, then refused (`rate_limited`), never retried in a burst. | `src/whatsapp/rateLimit.ts`. |
+
+## Residual risks
+
+- Any unofficial client can be restricted regardless of behavior. Use a dedicated number, and stop on any restriction message (see [live-test-plan.md](live-test-plan.md)).
+- The browser name `wa-orca-gateway` is visible in the phone's Linked Devices list. It is stable, which matters more than looking like a stock browser.
+- `fireInitQueries` and the WhatsApp Web version lookup (`fetchLatestWaWebVersion`) contact WhatsApp once per connection. That is expected client behavior.

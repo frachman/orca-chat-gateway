@@ -1,0 +1,32 @@
+node_modules/
+dist/
+data/
+wa-outbox/
+.env
+/auth*/
+auth/
+*.session*
+*.db
+*.db-*
+logs/
+!.gitkeep
+# Runtime and personal data: never commit
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-*
+digest-*.md
+creds.json
+pre-key-*.json
+diag*.jsonl
+.claude/settings.local.json
+# Baileys session files (useMultiFileAuthState), ignored wherever AUTH_DIR / DATA_DIR points
+session-*.json
+sender-key-*.json
+sender-key-memory-*.json
+app-state-sync-*.json
+lid-mapping-*.json
+device-list-*.json
+tctoken-*.json
+link-attempts.json
+.gateway.lock

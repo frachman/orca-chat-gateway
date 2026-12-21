@@ -1,0 +1,35 @@
+{
+  "name": "orca-chat-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first WhatsApp to Orca gateway",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc && node --test dist/test/*.test.js",
+    "build": "tsc",
+    "doctor": "tsc && node --env-file=.env dist/src/cli.js doctor",
+    "link": "tsc && node --env-file=.env dist/src/cli.js link",
+    "start": "tsc && node --env-file=.env dist/src/cli.js run",
+    "groups": "tsc && node --env-file=.env dist/src/cli.js groups",
+    "diagnose": "tsc && node --env-file=.env dist/src/cli.js diagnose",
+    "digest": "tsc && node --env-file=.env dist/src/cli.js digest",
+    "send-brief": "tsc && node --env-file=.env dist/src/cli.js send-brief"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "eslint": "^9.0.0",
+    "typescript": "^5.8.0",
+    "typescript-eslint": "^8.0.0"
+  },
+  "dependencies": {
+    "baileys": "7.2.4",
+    "qrcode-terminal": "0.12.0"
+  }
+}
