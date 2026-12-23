@@ -8,14 +8,14 @@ const B = String.raw`(?<![\p{L}\p{N}_-])`;
 const E = String.raw`(?![\p{L}\p{N}_-])`;
 // Strong cues: request/urgency words that are rarely casual.
 const ID_STRONG = new RegExp(
-  `${B}(?:tolong|tlg|tlong|mohon(?!\\s+maaf)|harap|jangan\\s+lupa|segera|bisa\\s+(?:minta\\s+)?tolong|bisakah\\s+(?:tolong|kamu|anda|kalian|tim|kita|bapak|ibu|mas|mbak|kak)|tindak\\s?lanjut|to[- ]?do|deadline|tenggat)${E}`,
+  `${B}(?:tolong|tlg|tlong|mohon(?!\\s+(?:maaf|maklum|pamit|doa))|mhn|harap(?!\\s+maklum)|jangan\\s+lupa|jgn\\s+lupa|fu(?=\\s+(?:ke|ya|dong|sama|dgn))|segera|bisa\\s+(?:minta\\s+)?tolong|bisakah\\s+(?:tolong|kamu|anda|kalian|tim|kita|bapak|ibu|mas|mbak|kak)|tindak\\s?lanjut|to-?do\\s*:|deadline(?:-?nya)?|tenggat)${E}`,
   'giu'
 );
 // Weak cues: obligation words that are common in casual speech.
-const ID_WEAK = new RegExp(`${B}(?:perlu|harus)${E}`, 'giu');
-const ID_NEGATION = /(?:^|[^\p{L}])(?:tidak|nggak|ngga|enggak|engga|gak|ga|tak|bukan|belum)(?:\s+(?:usah|terlalu|begitu|lagi))?\s*$/u;
-const ID_REPORTED = /(?:^|[^\p{L}])(?:kata|katanya|bilang|bilangnya|ujar|ujarnya)(?:\s+\S+){0,2}\s*$/u;
-const ID_WEAK_CASUAL_AFTER = /^\s+(?:banget|bgt|sih|nih|deh|dong|aja|doang)(?![\p{L}])/u;
+const ID_WEAK = new RegExp(`${B}(?:perlu|harus|hrs)${E}`, 'giu');
+const ID_NEGATION = /(?:^|[^\p{L}])(?:tidak|tdk|nggak|ngga|enggak|engga|gak|gk|ga|nda|ndak|tak|bukan|belum)(?:\s+(?:usah|terlalu|begitu|lagi))?\s*$/iu;
+const ID_REPORTED = /(?:^|[^\p{L}])(?:kata|katanya|bilang|bilangnya|ujar|ujarnya)(?:\s+\S+){0,2}\s*$/iu;
+const ID_WEAK_CASUAL_AFTER = /^\s+(?:banget|bgt|sih|nih|deh|dong|aja|doang)(?![\p{L}])/iu;
 const ID_QUOTED = /"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/gu;
 const ID_MAX_LEN = 4000;
 
