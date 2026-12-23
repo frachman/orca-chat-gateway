@@ -11,3 +11,7 @@ The project is pre-alpha; discuss substantial changes in an issue before investi
 - Run `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build` before opening a PR.
 
 Pull requests should be focused, include tests and relevant documentation, preserve the no-body logging rule, and explain safety implications. Do not connect a real WhatsApp account as part of development. Keep English documentation concise and factual. Never commit secrets, session files, databases, or personal phone numbers.
+
+## Secret scanning
+
+CI runs [gitleaks](https://github.com/gitleaks/gitleaks) (pinned to v8.30.1, checksum-verified) over the full git history on every pull request and push to `main` (`.github/workflows/secret-scan.yml`). To run it locally, download the release binary for your platform, verify it against the release `gitleaks_8.30.1_checksums.txt`, then run `gitleaks git --redact .` from the repository root. A finding fails the check; remove the secret and rotate it, because rewriting history does not un-leak it.
