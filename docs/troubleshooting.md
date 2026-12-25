@@ -17,7 +17,7 @@ Neither opens the WhatsApp session or prints secrets. (`doctor` creates `DATA_DI
 | `run` exits with code **3** and `WhatsApp connection halted...` | Halt: `fatal_401` logged out, `fatal_403` forbidden, `fatal_440` replaced by another connection, `fatal_411`, `not_linked`, or `reconnect_limit`. | `diagnose` prints `Halt reason: <reason>`. Follow "After exit code 3" in [getting-started.md](getting-started.md#after-exit-code-3). Do not auto-restart on this code. |
 | Log shows `whatsapp_reconnect_scheduled` with `phase: slow` | A network or WhatsApp outage outlasted the quick attempts. `run` retries every 5 to 15 minutes for up to 24 hours. | Check the network. To reconnect at once, restart `run`. |
 | `watch` exits `10` / prints nothing | Nothing changed since the last report. | Expected. `corepack pnpm run watch --message` prints the last report. |
-| `watch` reports that the gateway is down but does not start it | `WATCHDOG_AUTO_START` is off (default), or a rule forbids it (halt, Ctrl-C, pause, 3 starts in 6 hours). | See [watchdog.md](watchdog.md#what-it-reports). |
+| `watch` reports that the gateway is down but does not start it | `WATCHDOG_AUTO_START` is off (default), or a rule forbids it (halt, Ctrl-C, pause, 3 starts in 6 hours). | `corepack pnpm run doctor` shows `Watchdog auto-start: on` or `off`. For the rules see [watchdog.md](watchdog.md#what-it-reports). |
 | `run`, `groups` or `send-brief` refuses: another process holds the session / not paired | Session lock held, or `Session creds` is not `paired`. | Stop the other gateway process. If creds are `none` or `interrupted pairing`, run `link` (attempt guards apply). |
 | `link` refused ("another link attempt...", "link attempts in the last 24h") | Cooldown or daily quota. | Wait until the printed time. Do not delete `link-attempts.json`. |
 | DM sent, no reply, log shows `dm_dropped` | Sender not in `OWNER_JIDS`, or not a 1:1 phone-number chat. | Check `OWNER_JIDS` (`doctor`: `Owner allowlist`). |
@@ -52,6 +52,7 @@ Neither opens the WhatsApp session or prints secrets. (`doctor` creates `DATA_DI
 - `doctor` shows `Brief destination:` `empty` (`BRIEF_RECIPIENT` not set, sending off), `group (allowlisted)` or `dm`. A group `BRIEF_RECIPIENT` that is missing from `BRIEF_GROUP_ALLOWLIST` now fails startup (exit `2`, message names `BRIEF_GROUP_ALLOWLIST`).
 - Overlap errors: a group in `GROUP_ALLOWLIST` cannot be a brief destination.
 - File not sent: the name must be exactly `brief-YYYY-MM-DD.md` in `OUTBOX_DIR`; files older than `BRIEF_MAX_AGE_HOURS` from 07:00 local are `missed`; a file is attempted once (`doctor`: `Outbox briefs failed/claimed` counts failures; they are not resent). To resend, write a new file for a current date.
+- Log shows `outbox_brief_waiting` (`reason: not_connected`): the brief is due but WhatsApp is disconnected. Nothing is lost; it goes out after the reconnect, or becomes `missed` once it is older than `BRIEF_MAX_AGE_HOURS`.
 - The repo creates no brief automation; see [getting-started.md](getting-started.md#9-daily-brief-optional).
 
 ## F5

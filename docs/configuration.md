@@ -85,7 +85,7 @@ Off unless `GROUP_REPLY_ALLOWLIST` is non-empty. See [getting-started.md](gettin
 
 Used by `watch` only; see [watchdog.md](watchdog.md).
 
-| Variable | Req | Default | Allowed values | Example | Used by |
+| Variable | Req | Default | Accepted values / bounds | Example | Feature |
 | --- | --- | --- | --- | --- | --- |
 | `WATCHDOG_AUTO_START` | O | `off` | `on` or `off`. `on` lets `watch` open an Orca terminal to start a gateway that is gone. | `off` | watch |
 | `WATCHDOG_WORKTREE` | O | `path:<current directory>` | Orca worktree selector for that terminal. | `path:/srv/orca-chat-gateway` | watch |
@@ -94,7 +94,7 @@ Used by `watch` only; see [watchdog.md](watchdog.md).
 
 | Variable | Req | Default | Accepted values / bounds | Example | Feature |
 | --- | --- | --- | --- | --- | --- |
-| `DATA_DIR` | O | `./data` | Directory (created `0700`). Holds `gateway.db`, `digest-YYYY-MM-DD.md`, `link-attempts.json`, `gateway-status.json`, `watchdog/`, `logs/`, and `auth/`. Relative paths resolve against the working directory, so start the gateway from the same directory every time. | `./data` | All |
+| `DATA_DIR` | O | `./data` | Directory (created `0700`). Holds `gateway.db`, `digest-YYYY-MM-DD.md`, `link-attempts.json`, `gateway-status.json`, `gateway.paused` (while paused), `watchdog/`, `logs/`, and `auth/`. Relative paths resolve against the working directory, so start the gateway from the same directory every time. | `./data` | All |
 | `AUTH_DIR` | O | `DATA_DIR/auth` | Directory with the linked-device session. Secret: never commit or share. | `./data/auth` | All WhatsApp commands |
 | `OUTBOX_DIR` | O | `./wa-outbox` | Directory scanned for `brief-YYYY-MM-DD.md`. | `./wa-outbox` | Brief |
 | `WA_WEB_VERSION` | O | fetched at startup (5 s timeout), else Baileys' bundled version | `2.3000.N`-style version; invalid values are ignored. | `2.3000.1000000000` | link, run |

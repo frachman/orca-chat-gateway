@@ -9,6 +9,7 @@
 - `DATA_DIR/gateway-status.json`, written by `run` on every change and once a minute: time, pid, state (`connected`, `disconnected`, `halted`, `stopped`), since when, halt reason, and how it was stopped. No numbers, JIDs, group names or message text.
 - `AUTH_DIR/.gateway.lock`, to see whether a gateway process is alive.
 - Whether the session is paired (presence only).
+- `DATA_DIR/gateway.paused`, the marker that `watch --pause` creates and `--resume` removes.
 
 Its own files are in `DATA_DIR/watchdog/`: the history of starts and the last report.
 
@@ -37,6 +38,8 @@ corepack pnpm run watch --pause     # before maintenance: no automatic start
 corepack pnpm run watch --resume
 ```
 
+Exit codes of `watch` without an option:
+
 | Exit code | Meaning |
 | --- | --- |
 | `0` | There is a new report, printed on stdout |
@@ -45,25 +48,63 @@ corepack pnpm run watch --resume
 
 `watch` does not build: it uses the `dist/` that `pnpm start` built. `--pause` does not stop a running gateway. Closing the gateway's terminal does not count as Ctrl-C, so pause first if you want it to stay down.
 
+## Before you start
+
+1. **Start this version of the gateway once** with `corepack pnpm start` and wait until it is connected. That builds `dist/`, which `watch` needs, and creates the status file. Without a status file the watchdog reports but never starts anything.
+2. **Check that Orca knows the checkout.** This is only needed for automatic start:
+
+   ```sh
+   orca repo list                                      # is the checkout listed?
+   orca repo add --path /path/to/orca-chat-gateway     # if not
+   ```
+
+   To open the terminal in another worktree, set `WATCHDOG_WORKTREE` to an Orca worktree selector.
+3. **Run one check by hand** in the checkout: `corepack pnpm run watch`. With a connected gateway it prints no report and exits `10`; pnpm shows that code as a failed command, which is expected here.
+
 ## Scheduling it with an Orca automation
 
-Use an automation that runs every 15 minutes with a precheck, so an agent only runs when there is something to report. Replace the path with your checkout:
+The automation runs a precheck every 15 minutes, and an agent only when there is something to report. Replace the path (twice) and the bot name:
 
 ```sh
-cd /path/to/orca-chat-gateway && { node --env-file=.env dist/src/cli.js watch; test $? -ne 10; }
+orca automations create \
+  --name 'WhatsApp gateway watchdog' \
+  --bot your-orca-bot \
+  --trigger '*/15 * * * *' \
+  --precheck '{ cd /path/to/orca-chat-gateway && node --env-file=.env dist/src/cli.js watch; test $? -ne 10; }' \
+  --prompt 'Run exactly this command: cd /path/to/orca-chat-gateway && node --env-file=.env dist/src/cli.js watch --message
+Reply with its output, unchanged. Run nothing else and change nothing. If the command fails, reply: The gateway watchdog reported something, but its report could not be read. Please check the gateway and the watchdog.'
 ```
 
-The precheck succeeds for a new report **and** for a failed check, and skips the run only on `10`. For the automation prompt, ask the agent to run `node --env-file=.env dist/src/cli.js watch --message` in that directory and forward the output unchanged. Send the results to an Orca chat.
+- The precheck succeeds for a new report **and** for a failed check, including a wrong path or a missing `.env`. It skips the run only on exit code `10`.
+- The command prints where the results go. That must be an Orca chat you read, not WhatsApp.
+- **Run now** and `orca automations run` bypass the precheck. They only show that the agent can read the last report, not that a check works.
+
+To see a real report, stop the gateway with Ctrl-C and wait for the next check. It reports that the gateway was stopped with Ctrl-C. Start the gateway again; a later check reports `Recovered`.
 
 ## Turning on automatic start
 
-1. Schedule the check and confirm that a report arrives, for example by stopping the gateway with Ctrl-C and waiting for the next check. Start the gateway again.
-2. Set `WATCHDOG_AUTO_START=on` in `.env`. The next check picks it up; the gateway does not need a restart.
-3. Test it once: end the gateway process with `SIGTERM`, wait for the next check, and send the bot a DM from your phone.
+Do this after a scheduled report has arrived.
 
-A start opens a new Orca terminal in this checkout with `orca terminal create` and runs `corepack pnpm start` there. It must be an Orca terminal, because the bot's answers are read from that terminal's mailbox. The checkout must be known to Orca; otherwise set `WATCHDOG_WORKTREE` to an Orca worktree selector.
+1. Set `WATCHDOG_AUTO_START=on` in `.env`. The next check picks it up; the gateway does not need a restart. `corepack pnpm run doctor` shows `Watchdog auto-start: on`.
+2. Test it once. Read `pid` from the status file (`DATA_DIR/gateway-status.json`, by default under `./data`) while the gateway is connected, then end that process:
 
-To turn it off, set `WATCHDOG_AUTO_START=off`, or remove the automation.
+   ```sh
+   cat data/gateway-status.json
+   kill <pid>
+   ```
+
+3. Within 15 minutes the next check should report that the gateway is not running, that a new Orca terminal was opened to start it, and `automatic start 1 of 3 in 6 h 0 min`. A later check reports `Recovered`.
+4. Send the bot a DM from your phone and check that the answer arrives.
+
+**The gateway now runs in the new terminal**, titled `WhatsApp gateway`. Keep that one open. The old terminal is back at its prompt and can be closed.
+
+A start uses `orca terminal create` and runs `corepack pnpm start` in it. It must be an Orca terminal, because the bot's answers are read from that terminal's mailbox.
+
+To turn automatic start off, set `WATCHDOG_AUTO_START=off`. To stop the checks too, disable the automation: `orca automations edit <id> --disabled`.
+
+## What has been tested
+
+On 2026-12-25, with a real gateway: a scheduled report, an automatic start after `SIGTERM`, and one DM answered through the new terminal according to the gateway's records. A reboot and a long network outage have **not** been tested live; the outage behavior is covered by automated tests with fake connections.
 
 ## Limits
 
@@ -71,3 +112,4 @@ To turn it off, set `WATCHDOG_AUTO_START=off`, or remove the automation.
 - A new terminal has a new mailbox. An answer the bot was still writing when the gateway died can be lost; send the message again.
 - The session lock protects one machine. Never run a copy of `AUTH_DIR` elsewhere.
 - Orca skips a run whose precheck times out, so a check that hangs is not reported.
+- After a reboot nothing is checked or started until Orca itself is running again. Set Orca up to start with the machine if you rely on this.
