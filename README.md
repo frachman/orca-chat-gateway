@@ -80,7 +80,7 @@ Now send a text DM from your owner phone to the gateway number. Your bot's answe
 
 The full walkthrough, including groups, the brief and mention replies, is [docs/getting-started.md](docs/getting-started.md). The default adapter is a no-op `mock`: nothing connects to WhatsApp unless you set `WHATSAPP_ADAPTER=baileys`.
 
-Scripts: `doctor`, `diagnose`, `link`, `start` (= `run`), `groups`, `digest`, `send-brief`; extra arguments are passed on (`corepack pnpm run groups --json`). Use `pnpm run link` and `pnpm run doctor`, not `pnpm link` / `pnpm doctor` (pnpm builtins). Each script runs `tsc` first, then `node --env-file=.env dist/src/cli.js <command>`; run from the repository root, where `.env` lives. Without pnpm: `node --env-file=.env dist/src/cli.js <command>`.
+Scripts: `doctor`, `diagnose`, `link`, `start` (= `run`), `groups`, `digest`, `send-brief`, `watch`; extra arguments are passed on (`corepack pnpm run groups --json`). Use `pnpm run link` and `pnpm run doctor`, not `pnpm link` / `pnpm doctor` (pnpm builtins). Each script runs `tsc` first, then `node --env-file=.env dist/src/cli.js <command>`; run from the repository root, where `.env` lives. Without pnpm: `node --env-file=.env dist/src/cli.js <command>`.
 
 ## Documentation
 
@@ -91,6 +91,7 @@ Scripts: `doctor`, `diagnose`, `link`, `start` (= `run`), `groups`, `digest`, `s
 | [Troubleshooting](docs/troubleshooting.md) | Symptom to diagnosis (exit code 3, Orca errors, JSON in `.env`, F5) |
 | [Choosing a group mode](docs/group-modes.md) | Digest vs brief vs mention replies, and which bot answers |
 | [Safe brief automation](docs/brief-automation.md) · [Upgrading](docs/upgrading.md) | Writing the outbox file safely; DB migration behavior |
+| [Watchdog](docs/watchdog.md) | Alerts when the gateway is down, and optional automatic start (off by default) |
 | [Operations](docs/operations.md) | Day-2 details: pairing flow, lock, logs, diagnostics, outbox |
 | [Architecture](docs/architecture.md) | Components, flows, Orca contract |
 | [Security](docs/security.md) · [Ban-risk review](docs/ban-risk-review.md) | Threat model and account-restriction risk |

@@ -208,13 +208,13 @@ test('listGroups is read-only, sorted and needs an open socket', async () => {
   assert.equal(socket.sent.length, 0);
 });
 
-function reconnectingAdapter(options: { maxConsecutiveReconnects?: number; maxReconnectsPerProcess?: number; unlinked?: boolean } = {}): { adapter: BaileysAdapter; sockets: FakeSocket[]; statuses: string[] } {
+function reconnectingAdapter(options: { maxConsecutiveReconnects?: number; maxQuickReconnectsPerWindow?: number; unlinked?: boolean } = {}): { adapter: BaileysAdapter; sockets: FakeSocket[]; statuses: string[] } {
   const sockets: FakeSocket[] = [];
   const statuses: string[] = [];
   const adapter = new BaileysAdapter({
     config, reconnectBaseMs: 1, connectSettleMs: 5,
     ...(options.maxConsecutiveReconnects !== undefined ? { maxConsecutiveReconnects: options.maxConsecutiveReconnects } : {}),
-    ...(options.maxReconnectsPerProcess !== undefined ? { maxReconnectsPerProcess: options.maxReconnectsPerProcess } : {}),
+    ...(options.maxQuickReconnectsPerWindow !== undefined ? { maxQuickReconnectsPerWindow: options.maxQuickReconnectsPerWindow } : {}),
     deps: {
       makeSocket: () => { const s = makeFakeSocket(); if (options.unlinked) s.authState = { creds: {} } as never; sockets.push(s); return s; },
       loadAuth: async () => ({ state: { creds: { me: { id: '6280000000000@s.whatsapp.net' }, account: {} } } as never, saveCreds: async () => {} }),
@@ -247,19 +247,19 @@ test('an unlinked session never reconnects (no registration loop outside link)',
   assert.equal(adapter.haltReason(), 'not_linked');
 });
 
-test('consecutive reconnects are hard-capped', async () => {
+test('a non-transient close halts after the quick phase', async () => {
   const { adapter, sockets } = reconnectingAdapter({ maxConsecutiveReconnects: 3 });
   await adapter.connect();
   for (let i = 0; i < 10; i++) {
-    sockets.at(-1)!.emitConnection({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 428 } } } });
+    sockets.at(-1)!.emitConnection({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 500 } } } });
     await new Promise((r) => setTimeout(r, 40));
   }
   assert.equal(sockets.length, 4, 'initial socket + 3 reconnects');
   assert.equal(adapter.haltReason(), 'reconnect_limit');
 });
 
-test('total reconnects per process are capped even when connections open in between', async () => {
-  const { adapter, sockets } = reconnectingAdapter({ maxConsecutiveReconnects: 100, maxReconnectsPerProcess: 2 });
+test('quick reconnects are capped per 24 hours even when connections open in between', async () => {
+  const { adapter, sockets } = reconnectingAdapter({ maxConsecutiveReconnects: 100, maxQuickReconnectsPerWindow: 2 });
   await adapter.connect();
   for (let i = 0; i < 5; i++) {
     sockets.at(-1)!.emitConnection({ connection: 'open' });
@@ -270,7 +270,7 @@ test('total reconnects per process are capped even when connections open in betw
   assert.equal(adapter.haltReason(), 'reconnect_limit');
 });
 
-test('open/close flapping keeps backing off and halts at the consecutive cap', async () => {
+test('open/close flapping with a non-transient code halts at the consecutive cap', async () => {
   const sockets: FakeSocket[] = [];
   const adapter = new BaileysAdapter({
     config, reconnectBaseMs: 1, connectSettleMs: 5, stableOpenMs: 60_000,
@@ -283,7 +283,7 @@ test('open/close flapping keeps backing off and halts at the consecutive cap', a
   for (let i = 0; i < 30 && !adapter.haltReason(); i++) {
     const s = sockets.at(-1)!;
     s.emitConnection({ connection: 'open' });
-    s.emitConnection({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 428 } } } });
+    s.emitConnection({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 500 } } } });
     await new Promise((r) => setTimeout(r, 200));
   }
   assert.equal(adapter.haltReason(), 'reconnect_limit');

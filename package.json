@@ -17,6 +17,7 @@
     "doctor": "tsc && node --env-file=.env dist/src/cli.js doctor",
     "link": "tsc && node --env-file=.env dist/src/cli.js link",
     "start": "tsc && node --env-file=.env dist/src/cli.js run",
+    "watch": "node --env-file=.env dist/src/cli.js watch",
     "groups": "tsc && node --env-file=.env dist/src/cli.js groups",
     "diagnose": "tsc && node --env-file=.env dist/src/cli.js diagnose",
     "digest": "tsc && node --env-file=.env dist/src/cli.js digest",

@@ -1,10 +1,13 @@
 import { open, readFile, unlink } from 'node:fs/promises';
+import { isSameProcess, readProcessIdentity, type ProcessIdentity } from '../processIdentity.js';
 
 // Single-process lock per WhatsApp session (auth dir). Two processes using the
 // same creds at once make WhatsApp replace one connection with the other (440)
 // in a loop, which looks like abuse. `link`, `run`, `groups` and `send-brief`
 // take this lock; a second process refuses to start instead of connecting.
-// The file holds only a pid and a start time.
+// The file holds only a pid, a start time and the process identity (boot id and
+// kernel start time), so a pid reused after a crash or reboot is not mistaken
+// for the old holder.
 
 export const LOCK_FILE = '.gateway.lock';
 
@@ -13,6 +16,8 @@ export interface SessionLock { path: string; release(): Promise<void> }
 export interface LockDeps {
   pid?: number;
   isAlive?: (pid: number) => boolean;
+  /** Boot id and start time of a pid, or null when the platform cannot tell. */
+  identify?: (pid: number) => ProcessIdentity | null;
   now?: () => Date;
 }
 
@@ -24,6 +29,8 @@ function processAlive(pid: number): boolean {
 }
 
 export class SessionLockedError extends Error {
+  /** True when a running process holds the lock (not a leftover or unreadable file). */
+  readonly heldByLiveProcess: boolean;
   constructor(readonly holderPid: number | undefined, readonly lockPath: string, reason?: 'takeover') {
     super(reason === 'takeover'
       ? `Another process is taking over the stale session lock ${lockPath}. If none is running, delete ${lockPath}.takeover and retry.`
@@ -31,6 +38,7 @@ export class SessionLockedError extends Error {
       ? `Another wa-orca-gateway process (pid ${holderPid}) is already using this WhatsApp session (${lockPath}). Stop it first; two connections on one account get disconnected by WhatsApp.`
       : `The session lock ${lockPath} exists but is unreadable. If no other wa-orca-gateway process is running, delete that file and retry.`);
     this.name = 'SessionLockedError';
+    this.heldByLiveProcess = reason === undefined && holderPid !== undefined;
   }
 }
 
@@ -39,7 +47,8 @@ export async function acquireSessionLock(authDir: string, command: string, deps:
   const pid = deps.pid ?? process.pid;
   const isAlive = deps.isAlive ?? processAlive;
   const now = deps.now ?? (() => new Date());
-  const content = `${JSON.stringify({ pid, command, startedAt: now().toISOString() })}\n`;
+  const identify = deps.identify ?? readProcessIdentity;
+  const content = `${JSON.stringify({ pid, command, startedAt: now().toISOString(), ...identify(pid) })}\n`;
 
   if (!(await createExclusive(path, content))) {
     let raw = await readRaw(path);
@@ -49,7 +58,7 @@ export async function acquireSessionLock(authDir: string, command: string, deps:
     if (raw === content) return lockHandle(path, pid);
     const holder = parseHolder(raw);
     if (holder === undefined) throw new SessionLockedError(undefined, path);
-    if (holder !== pid && isAlive(holder)) throw new SessionLockedError(holder, path);
+    if (holder !== pid && isAlive(holder) && isSameProcess(parseLock(raw), identify(holder))) throw new SessionLockedError(holder, path);
     // Stale lock (dead pid). Take it over under an exclusive takeover mutex so two
     // processes that both saw the same stale lock can never both end up holding it.
     await takeOver(path, raw!, content, pid);
@@ -103,10 +112,37 @@ async function readRaw(path: string): Promise<string | undefined> {
   try { return await readFile(path, 'utf8'); } catch { return undefined; }
 }
 
-function parseHolder(raw: string | undefined): number | undefined {
+interface LockContent extends Partial<ProcessIdentity> { pid: number; command?: string }
+
+function parseLock(raw: string | undefined): LockContent | undefined {
   if (raw === undefined) return undefined;
   try {
-    const parsed = JSON.parse(raw) as { pid?: unknown };
-    return typeof parsed.pid === 'number' && Number.isInteger(parsed.pid) && parsed.pid > 0 ? parsed.pid : undefined;
+    const p = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof p.pid !== 'number' || !Number.isInteger(p.pid) || p.pid <= 0) return undefined;
+    return {
+      pid: p.pid,
+      ...(typeof p.command === 'string' ? { command: p.command } : {}),
+      ...(typeof p.bootId === 'string' ? { bootId: p.bootId } : {}),
+      ...(typeof p.processStart === 'string' ? { processStart: p.processStart } : {}),
+    };
   } catch { return undefined; }
+}
+
+function parseHolder(raw: string | undefined): number | undefined { return parseLock(raw)?.pid; }
+
+export type SessionLockState =
+  | { state: 'free' }
+  | { state: 'held'; pid: number; command: string }
+  | { state: 'unreadable' };
+
+// Read-only view for the watchdog; uses the same liveness rule as acquireSessionLock.
+export async function inspectSessionLock(authDir: string, deps: Pick<LockDeps, 'isAlive' | 'identify'> = {}): Promise<SessionLockState> {
+  let raw: string;
+  try { raw = await readFile(`${authDir}/${LOCK_FILE}`, 'utf8'); } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'free' } : { state: 'unreadable' };
+  }
+  const lock = parseLock(raw);
+  if (!lock) return { state: 'unreadable' };
+  const held = (deps.isAlive ?? processAlive)(lock.pid) && isSameProcess(lock, (deps.identify ?? readProcessIdentity)(lock.pid));
+  return held ? { state: 'held', pid: lock.pid, command: lock.command ?? 'unknown' } : { state: 'free' };
 }

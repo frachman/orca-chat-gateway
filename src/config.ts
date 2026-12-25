@@ -14,6 +14,8 @@ export interface GatewayConfig {
   timezone: string; rawRetentionDays: number; digestRetentionDays: number;
   outboxDir: string; dataDir: string; authDir: string; maxTextLength: number; dmRatePerMinute: number;
   orcaTimeoutMs: number; orcaReplyTimeoutMs: number; orcaCliPath: string; orcaPollIntervalMs: number; orcaReplySettleMs: number; orcaFollowUpTtlMs: number; adapter: AdapterKind;
+  // `watch` only. Auto-start is off unless WATCHDOG_AUTO_START=on.
+  watchdogAutoStart?: boolean; watchdogWorktree?: string;
 }
 
 // Numeric errors name the variable, never the value.
@@ -22,6 +24,12 @@ const nonNegative = (key: string, v: string | undefined, fallback: number): numb
 };
 const number = (key: string, v: string | undefined, fallback: number): number => {
   const n = Number(v ?? fallback); if (!Number.isFinite(n) || n <= 0) throw new Error(`${key} must be a positive number`); return n;
+};
+
+const parseOnOff = (key: string, v: string): boolean => {
+  const value = v.trim().toLowerCase();
+  if (value !== 'on' && value !== 'off') throw new Error(`${key} must be on or off`);
+  return value === 'on';
 };
 
 export function normalizeJid(jid: string): string { return jid.trim().toLowerCase().replace(/^\+/, '').replace(/[\s-]/g, ''); }
@@ -148,6 +156,7 @@ export async function loadConfig(env: NodeJS.ProcessEnv = process.env, file?: st
     orcaPollIntervalMs: number('ORCA_POLL_INTERVAL_MS', get('ORCA_POLL_INTERVAL_MS', '2000'), 2000),
     orcaReplySettleMs: nonNegative('ORCA_REPLY_SETTLE_MS', get('ORCA_REPLY_SETTLE_MS', '10000'), 10000),
     orcaFollowUpTtlMs: nonNegative('ORCA_FOLLOW_UP_TTL_MS', get('ORCA_FOLLOW_UP_TTL_MS', '600000'), 600000),
+    watchdogAutoStart: parseOnOff('WATCHDOG_AUTO_START', get('WATCHDOG_AUTO_START', 'off')), watchdogWorktree: get('WATCHDOG_WORKTREE').trim(),
     adapter: parseAdapter(get('WHATSAPP_ADAPTER', 'mock')),
   };
 }

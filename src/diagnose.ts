@@ -59,7 +59,7 @@ export function buildDiagnosis(input: DiagnoseInput): string {
     `Group replies: ${describeGroupReplies(events)}`,
     `Diagnostic events read: ${events.length}`,
   ];
-  const recent = events.slice(-8).map((e) => `  ${e.at} ${e.stage}${e.code !== undefined ? ` code=${e.code}` : ''}${e.outcome ? ` outcome=${e.outcome}` : ''}${e.haltReason ? ` halt=${e.haltReason}` : ''}${e.orcaError ? ` orca=${e.orcaError}` : ''}${e.groupReply ? ` group=${e.groupReply}` : ''}${e.command ? ` command=${e.command}` : ''}${e.errorClass ? ` error=${e.errorClass}` : ''}${e.errorFrame ? ` frame="${e.errorFrame}"` : ''}`);
+  const recent = events.slice(-8).map((e) => `  ${e.at} ${e.stage}${e.code !== undefined ? ` code=${e.code}` : ''}${e.phase ? ` phase=${e.phase}` : ''}${e.outcome ? ` outcome=${e.outcome}` : ''}${e.haltReason ? ` halt=${e.haltReason}` : ''}${e.orcaError ? ` orca=${e.orcaError}` : ''}${e.groupReply ? ` group=${e.groupReply}` : ''}${e.command ? ` command=${e.command}` : ''}${e.errorClass ? ` error=${e.errorClass}` : ''}${e.errorFrame ? ` frame="${e.errorFrame}"` : ''}`);
   if (recent.length) lines.push('Recent events:', ...recent);
   return `${lines.join('\n')}\n`;
 }

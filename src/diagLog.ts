@@ -25,6 +25,7 @@ export interface DiagEvent {
   waVersionSource?: string;
   rateLimit?: string; // ok | limited
   outcome?: string; // linked | timeout | error | cancelled | refused ...
+  phase?: string; // reconnect_scheduled: quick | slow
   haltReason?: string; // fatal_401, not_linked, reconnect_limit ...
   orcaError?: string; // safe Orca CLI failure class (ORCA_FAILURE_CLASSES), never CLI output
   groupReply?: string; // F5 outcome (GROUP_REPLY_OUTCOMES), never a JID or text
@@ -50,7 +51,7 @@ export const ERROR_CLASSES = ['Error', 'TypeError', 'RangeError', 'ReferenceErro
 // digit run longer than 6 anywhere (so no phone number or JID user part fits).
 const FRAME = /^(?!.*\d{7})[A-Za-z_$][\w$.<>]{0,79} [\w.-]{1,79}\.(?:js|mjs|cjs|ts):\d{1,6}$/;
 const STRING_FIELDS: Record<string, RegExp> = {
-  stage: oneOf(STAGES), mode: oneOf(['qr', 'code']), waVersionSource: oneOf(['override', 'latest', 'bundled']), rateLimit: oneOf(['ok', 'limited']),
+  stage: oneOf(STAGES), mode: oneOf(['qr', 'code']), waVersionSource: oneOf(['override', 'latest', 'bundled']), rateLimit: oneOf(['ok', 'limited']), phase: oneOf(['quick', 'slow']),
   outcome: oneOf(LINK_OUTCOMES), haltReason: /^(?:not_linked|reconnect_limit|fatal_\d{3})$/, waVersion: VERSION,
   orcaError: oneOf([...ORCA_FAILURE_CLASSES]),
   groupReply: oneOf(GROUP_REPLY_OUTCOMES), command: oneOf(['summary', 'action_items', 'help']),
