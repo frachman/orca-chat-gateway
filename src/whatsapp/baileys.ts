@@ -57,10 +57,16 @@ export function createSilentLogger(): NotificationLogger {
   return logger;
 }
 
-// Hard caps so `run` can never spin in a reconnect loop: consecutive failures
-// (reset once a connection opens) and total reconnects per process.
+// Hard caps so `run` can never spin in a reconnect loop. The quick phase allows
+// this many consecutive attempts (reset after a stable connection) and this many
+// quick attempts in any rolling 24 hours.
 export const MAX_CONSECUTIVE_RECONNECTS = 8;
-export const MAX_RECONNECTS_PER_PROCESS = 50;
+export const MAX_QUICK_RECONNECTS_PER_WINDOW = 50;
+export const QUICK_RECONNECT_WINDOW_MS = 24 * 60 * 60 * 1000;
+// Slow phase, for transient closes only: long waits (the last one repeats) until
+// the outage has lasted MAX_OUTAGE_MS, then the adapter halts.
+export const SLOW_RECONNECT_DELAYS_MS: readonly number[] = [5 * 60_000, 10 * 60_000, 15 * 60_000];
+export const MAX_OUTAGE_MS = 24 * 60 * 60 * 1000;
 // The consecutive-failure counter (and so the backoff) only resets after a
 // connection stayed open this long. An open/close flap keeps backing off.
 export const STABLE_OPEN_MS = 60_000;
@@ -78,8 +84,7 @@ export function isPairedCreds(creds: unknown): boolean {
 export function backoffDelay(attempt: number, baseMs = BACKOFF_BASE_MS, random: () => number = Math.random): number {
   const clamped = Math.max(0, Math.min(attempt, 6));
   const delay = Math.min(BACKOFF_MAX_MS, baseMs * 2 ** clamped);
-  const jitter = Math.min(Math.max(random(), 0), 1);
-  return delay + Math.floor(delay * 0.25 * jitter);
+  return withJitter(delay, random);
 }
 
 export function disconnectStatus(error: unknown): number | undefined {
@@ -93,6 +98,22 @@ export function disconnectStatus(error: unknown): number | undefined {
 // and looks like abuse. Same set as Baileys 7.2.4's defaultReconnectPolicy.
 export function isFatalDisconnect(statusCode: number | undefined): boolean {
   return statusCode === 401 || statusCode === 403 || statusCode === 440 || statusCode === 411;
+}
+
+// Closes that mean "the network or the server went away": 408 connection lost or
+// timed out, 428 connection closed, 503 service unavailable. Only these may enter
+// the slow phase; every other non-fatal close halts once the quick phase is used up.
+export function isTransientDisconnect(statusCode: number | undefined): boolean {
+  return statusCode === 408 || statusCode === 428 || statusCode === 503;
+}
+
+function withJitter(delay: number, random: () => number = Math.random): number {
+  return delay + Math.floor(delay * 0.25 * Math.min(Math.max(random(), 0), 1));
+}
+
+// The nth slow wait (0-based) plus up to 25% random jitter.
+export function slowReconnectDelay(attempt: number, delays: readonly number[] = SLOW_RECONNECT_DELAYS_MS, random: () => number = Math.random): number {
+  return withJitter(delays[Math.min(Math.max(0, attempt), delays.length - 1)]!, random);
 }
 
 interface HandlerSets {
@@ -112,7 +133,9 @@ export interface BaileysAdapterOptions {
   /** Max wait in connect() for the socket to open or close (default 15000ms). */
   connectSettleMs?: number;
   maxConsecutiveReconnects?: number;
-  maxReconnectsPerProcess?: number;
+  maxQuickReconnectsPerWindow?: number;
+  slowReconnectDelaysMs?: readonly number[];
+  maxOutageMs?: number;
   stableOpenMs?: number;
   now?: () => number;
   /** Override the send limiter (tests). Defaults to DM_RATE_PER_MINUTE. */
@@ -133,13 +156,19 @@ export class BaileysAdapter implements WhatsAppAdapter {
   private saveCreds: (() => Promise<void>) | null = null;
   private stopped = false;
   private reconnectAttempt = 0;
+  private slowAttempt = 0;
+  private quickReconnectTimes: number[] = [];
+  // First close since the last stable connection; bounds the slow phase.
+  private outageStartedAt: number | null = null;
   private totalReconnects = 0;
   private openedAt: number | null = null;
   private readonly stableOpenMs: number;
   private readonly now: () => number;
   private halted: string | null = null;
   private readonly maxConsecutiveReconnects: number;
-  private readonly maxReconnectsPerProcess: number;
+  private readonly maxQuickReconnectsPerWindow: number;
+  private readonly slowReconnectDelaysMs: readonly number[];
+  private readonly maxOutageMs: number;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly reconnectBaseMs: number;
   private readonly autoReconnect: boolean;
@@ -167,7 +196,9 @@ export class BaileysAdapter implements WhatsAppAdapter {
     this.autoReconnect = options.autoReconnect ?? true;
     this.connectSettleMs = options.connectSettleMs ?? 15000;
     this.maxConsecutiveReconnects = options.maxConsecutiveReconnects ?? MAX_CONSECUTIVE_RECONNECTS;
-    this.maxReconnectsPerProcess = options.maxReconnectsPerProcess ?? MAX_RECONNECTS_PER_PROCESS;
+    this.maxQuickReconnectsPerWindow = options.maxQuickReconnectsPerWindow ?? MAX_QUICK_RECONNECTS_PER_WINDOW;
+    this.slowReconnectDelaysMs = options.slowReconnectDelaysMs?.length ? options.slowReconnectDelaysMs : SLOW_RECONNECT_DELAYS_MS;
+    this.maxOutageMs = options.maxOutageMs ?? MAX_OUTAGE_MS;
     this.stableOpenMs = options.stableOpenMs ?? STABLE_OPEN_MS;
     this.now = options.now ?? Date.now;
     this.ownerJids = new Set(options.config.ownerJids.map((j) => normalizeJidForMatch(j)));
@@ -290,34 +321,56 @@ export class BaileysAdapter implements WhatsAppAdapter {
       log('whatsapp_connection_closed', { adapter: 'baileys', disconnectReason: reasonText });
       this.diag.record({ stage: 'connection_close', reconnects: this.totalReconnects, ...(code === undefined ? {} : { code }) });
       this.emitDisconnect(reasonText);
-      if (this.openedAt !== null && this.now() - this.openedAt >= this.stableOpenMs) this.reconnectAttempt = 0;
+      if (this.openedAt !== null && this.now() - this.openedAt >= this.stableOpenMs) {
+        this.reconnectAttempt = 0;
+        this.slowAttempt = 0;
+        this.outageStartedAt = null;
+      }
       this.openedAt = null;
+      this.outageStartedAt ??= this.now();
       if (isFatalDisconnect(code)) { this.halt(`fatal_${code}`); return; }
       // An unlinked or half-paired session would start a registration on every
       // reconnect. Never do that from run/groups/send-brief: pairing is `link` only.
       if (!isPairedCreds(socket.authState?.creds)) { this.halt('not_linked'); return; }
-      if (this.autoReconnect) this.scheduleReconnect();
+      if (this.autoReconnect) this.scheduleReconnect(isTransientDisconnect(code));
     }
   }
 
-  private scheduleReconnect(): void {
+  // Quick phase first. Once it is used up (8 in a row, or 50 in 24 hours), a
+  // transient close continues with long waits; anything else halts.
+  private nextReconnect(transient: boolean): { phase: 'quick' | 'slow'; delay: number } | null {
+    const now = this.now();
+    this.quickReconnectTimes = this.quickReconnectTimes.filter((t) => now - t < QUICK_RECONNECT_WINDOW_MS);
+    if (this.reconnectAttempt < this.maxConsecutiveReconnects && this.quickReconnectTimes.length < this.maxQuickReconnectsPerWindow) {
+      this.quickReconnectTimes.push(now);
+      return { phase: 'quick', delay: backoffDelay(this.reconnectAttempt++, this.reconnectBaseMs) };
+    }
+    if (!transient) return null;
+    const delay = slowReconnectDelay(this.slowAttempt, this.slowReconnectDelaysMs);
+    if (now + delay - (this.outageStartedAt ?? now) > this.maxOutageMs) return null;
+    this.slowAttempt++;
+    return { phase: 'slow', delay };
+  }
+
+  private scheduleReconnect(transient: boolean): void {
     if (this.stopped || this.halted || this.reconnectTimer) return;
-    if (this.reconnectAttempt >= this.maxConsecutiveReconnects || this.totalReconnects >= this.maxReconnectsPerProcess) {
+    const next = this.nextReconnect(transient);
+    if (!next) {
       this.halt('reconnect_limit');
       return;
     }
-    this.totalReconnects++;
-    const attempt = this.reconnectAttempt++;
-    const delay = backoffDelay(attempt, this.reconnectBaseMs);
+    const { phase, delay } = next;
+    const attempt = ++this.totalReconnects;
     this.emitStatus('reconnecting');
-    this.diag.record({ stage: 'reconnect_scheduled', reconnects: this.totalReconnects });
-    log('whatsapp_reconnect_scheduled', { adapter: 'baileys', attempt: attempt + 1, delayMs: delay });
+    this.diag.record({ stage: 'reconnect_scheduled', reconnects: this.totalReconnects, phase });
+    log('whatsapp_reconnect_scheduled', { adapter: 'baileys', phase, reconnects: attempt, delayMs: delay });
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this.stopped) return;
       void this.openSocket().catch(() => {
-        log('whatsapp_reconnect_failed', { adapter: 'baileys', attempt: attempt + 1 });
-        this.scheduleReconnect();
+        // A local error (for example an unreadable auth directory), not a network close.
+        log('whatsapp_reconnect_failed', { adapter: 'baileys', reconnects: attempt });
+        this.scheduleReconnect(false);
       });
     }, delay);
   }

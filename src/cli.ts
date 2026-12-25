@@ -17,6 +17,8 @@ import { checkLinkGate, describeLastLinkAttempt, describeLinkQuota, DEFAULT_LINK
 import { DiagLog } from './diagLog.js';
 import { buildDiagnosis } from './diagnose.js';
 import { describeBotCheck } from './doctorBot.js';
+import { GatewayStatusFile, STATUS_INTERVAL_MS, type StopCause } from './gatewayStatus.js';
+import { runWatch } from './watchdog.js';
 
 // Takes the single-process session lock for commands that open a WhatsApp
 // connection. Returns null (after printing why) when another process holds it.
@@ -188,6 +190,7 @@ export async function runDoctor(config: GatewayConfig, orca?: Pick<OrcaOrchestra
     if (groupBot === config.botName) process.stdout.write('Group reply bot: same as BOT_NAME (it sees owner DMs; use a dedicated GROUP_REPLY_BOT_NAME for any group other than the owner-only assistant group)\n');
     else process.stdout.write(`Group reply bot ${JSON.stringify(groupBot)}: ${await describeBotCheck(status === 'unavailable' ? null : (orca ?? new OrcaOrchestrator(config.orcaCliPath, config.orcaTimeoutMs)), groupBot)}\n`);
   }
+  process.stdout.write(`Watchdog auto-start: ${config.watchdogAutoStart ? 'on' : 'off'}\n`);
   process.stdout.write(`Digest watermark: ${watermark ?? 'none'}\n`);
   process.stdout.write(`Pending DM rows: ${pendingDm.n}\n`);
   process.stdout.write(`Outbox briefs sent: ${outboxSent.n}\n`);
@@ -327,6 +330,9 @@ async function runGateway(config: GatewayConfig): Promise<number> {
 
 async function runGatewayLocked(config: GatewayConfig, adapter: WhatsAppAdapter, lock: SessionLock | undefined): Promise<number> {
   adapter.configureBriefSends?.(config.briefGroupAllowlist);
+  const status = new GatewayStatusFile(config.dataDir);
+  const statusTimer = setInterval(() => status.heartbeat(), STATUS_INTERVAL_MS);
+  statusTimer.unref?.();
   const store = new GatewayStore(`${config.dataDir}/gateway.db`);
   const orchestrator = new OrcaOrchestrator(config.orcaCliPath, config.orcaTimeoutMs);
   const dm = new DmLoop({ config, store, adapter, orchestrator, diag: new DiagLog(config.dataDir) });
@@ -337,9 +343,11 @@ async function runGatewayLocked(config: GatewayConfig, adapter: WhatsAppAdapter,
   let digestTimer: ReturnType<typeof setInterval> | null = null;
   let stopSweeper: (() => void) | null = null;
 
-  const stop = async (): Promise<void> => {
+  const stop = async (cause: StopCause): Promise<void> => {
     if (stopping) return;
     stopping = true;
+    clearInterval(statusTimer);
+    status.stopped(cause);
     if (outboxTimer) clearInterval(outboxTimer);
     if (digestTimer) clearInterval(digestTimer);
     stopSweeper?.();
@@ -351,13 +359,14 @@ async function runGatewayLocked(config: GatewayConfig, adapter: WhatsAppAdapter,
   };
 
   adapter.onStatus((s) => {
+    status.onAdapterStatus(s, adapter.haltReason?.());
     recordAdapterStatus(store, s);
     log('adapter_status', { adapter: config.adapter, state: s });
     if (s === 'halted') {
       // Fatal close (logged out / rejected / replaced), unlinked session or reconnect cap:
-      // exit with a dedicated code so a supervisor can be told not to restart (see docs/operations.md).
+      // exit with a dedicated code so a supervisor can be told not to restart; the watchdog never does (docs/operations.md).
       process.stderr.write('WhatsApp connection halted and will not be retried automatically. Check the logs (whatsapp_halted) before restarting.\n');
-      void stop().then(() => process.exit(EXIT_HALTED));
+      void stop('error').then(() => process.exit(EXIT_HALTED));
     }
   });
   adapter.onDisconnect((r) => log('adapter_disconnect', { adapter: config.adapter, reason: r }));
@@ -370,12 +379,16 @@ async function runGatewayLocked(config: GatewayConfig, adapter: WhatsAppAdapter,
     adapter.onReplyGroupText?.((message) => replyContext.handle(message));
   }
 
+  // Before connect, so a Ctrl-C while connecting is recorded as a stop by hand too.
+  process.once('SIGINT', () => { void stop('interrupt').then(() => process.exit(0)); });
+  process.once('SIGTERM', () => { void stop('terminate').then(() => process.exit(0)); });
+
   try {
     await adapter.connect();
   } catch (error) {
     // e.g. creds vanished between the pre-check and connect (adapter halts with not_linked).
     process.stderr.write(`run failed: ${error instanceof Error ? error.message : 'unknown error'}\n`);
-    await stop();
+    await stop('error');
     return adapter.haltReason?.() ? EXIT_HALTED : 1;
   }
   log('gateway_started', { terminal: process.env.ORCA_TERMINAL_HANDLE ? 'present' : 'missing', adapter: config.adapter });
@@ -420,10 +433,6 @@ async function runGatewayLocked(config: GatewayConfig, adapter: WhatsAppAdapter,
   }, digestIntervalMs);
   digestTimer.unref?.();
 
-  const onSignal = (): void => { void stop().then(() => process.exit(0)); };
-  process.once('SIGINT', onSignal);
-  process.once('SIGTERM', onSignal);
-
   await new Promise<void>(() => {});
   return 0;
 }
@@ -435,12 +444,13 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   if (command === 'diagnose') return await runDiagnose(config);
   if (command === 'doctor') return await runDoctor(config);
   if (command === 'link' || command === 'pair') return await runLink(config, argv.slice(1));
+  if (command === 'watch') return await runWatch(config, argv.slice(1));
   if (command === 'run') return await runGateway(config);
   if (command === 'digest') return await runDigest(config, argv.slice(1));
   if (command === 'send-brief') return await runSendBrief(config);
   if (command === 'groups') return await runGroups(config, argv.slice(1));
   if (command === 'doctor-orca-contract') { const orca = new OrcaOrchestrator(config.orcaCliPath, config.orcaTimeoutMs); await orca.peek(); return 0; }
-  process.stdout.write('Usage: wa-orca-gateway <doctor|diagnose|link|run|digest|send-brief|groups>\n');
+  process.stdout.write('Usage: wa-orca-gateway <doctor|diagnose|link|run|watch|digest|send-brief|groups>\n');
   return 0;
 }
 

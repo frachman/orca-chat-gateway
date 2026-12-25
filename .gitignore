@@ -30,3 +30,6 @@ device-list-*.json
 tctoken-*.json
 link-attempts.json
 .gateway.lock
+gateway-status.json
+gateway.paused
+/watchdog/

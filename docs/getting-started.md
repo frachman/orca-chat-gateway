@@ -139,10 +139,10 @@ Stop with Ctrl-C (the gateway finishes the in-flight message and releases the se
 
 ## After exit code 3
 
-Exit code **3** means WhatsApp was halted and will **not** be retried automatically: logged out, rejected, replaced by another connection (440), session not linked, or the reconnect cap was hit. Do not wrap `run` in an auto-restart loop.
+Exit code **3** means WhatsApp was halted and will **not** be retried automatically: logged out, rejected, replaced by another connection (440), session not linked, or an outage that lasted about 24 hours (`reconnect_limit`). Shorter network outages do not end `run`; it keeps retrying. Do not wrap `run` in a loop that restarts it on exit code 3. For a safe automatic start after a crash or reboot, use the [watchdog](watchdog.md), which never starts a halted gateway.
 
 1. `corepack pnpm run diagnose`: read the halt reason (`fatal_<code>`, `not_linked`, `reconnect_limit`).
 2. Check the phone for restriction or warning messages. If there are any, stop and wait.
 3. `fatal_440`: another process or device took the session; make sure only one gateway runs.
 4. `fatal_401` / `not_linked`: the device was unlinked. Follow Unlink / rollback and link again, within the attempt guards.
-5. `reconnect_limit`: check your network, then restart manually after `doctor`.
+5. `reconnect_limit`: check your network (or, if it happened within minutes, the status code in `diagnose`), then restart manually after `doctor`.

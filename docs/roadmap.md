@@ -9,6 +9,7 @@ Where the project stands. Phases F2 to F5 are implemented; the project is still 
 | F3b | Read-only group digest and daily owner brief delivery | Done in F4 |
 | F4 | End-to-end wiring: DM loop, group ingest, digest, brief outbox, `groups` | Done |
 | F4b | Operational hardening, retention purge, auditability | Planned |
+| F4c | Survive long outages, local status file, optional watchdog | Done |
 | F5 | Owner mention replies in allowlisted groups (default off) | Done |
 | F6 | Media handling after threat-model review | Future |
 

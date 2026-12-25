@@ -37,14 +37,14 @@ Write down the last `[pairing]` line and the final message (no QR, code or creds
 
 - Any WhatsApp restriction or warning message on the phone, or the number logged out.
 - 2 link attempts in one day.
-- `run` exits with code 3 (`whatsapp_halted`): logged out, rejected, unlinked or reconnect cap.
+- `run` exits with code 3 (`whatsapp_halted`): logged out, rejected, unlinked, or `reconnect_limit`.
 - Unexpected messages sent from the number (check the phone's chats).
 
 ## After link is proven (a later day)
 
 1. Short `run` only: about 15 minutes in the Orca terminal, owner sends 1 or 2 DMs, verify the replies, then Ctrl-C.
 2. Check logs for `whatsapp_reconnect_scheduled` (should be rare) and the absence of `whatsapp_halted`.
-3. Only then longer runs, increasing step by step. No auto-restart on exit code 3.
+3. Only then longer runs, increasing step by step. No auto-restart on exit code 3; keep `WATCHDOG_AUTO_START` off during these tests.
 
 ## Group mention replies (F5, only after DMs and the brief group work)
 

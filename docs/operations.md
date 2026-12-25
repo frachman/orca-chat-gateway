@@ -30,7 +30,7 @@ It then saves the session under the auth directory with owner-only permissions a
 
 Attempt guard: every `link` run is recorded in `DATA_DIR/link-attempts.json` (timestamp, `qr`/`code`, outcome kind; no numbers, codes or creds). A new attempt is refused within `LINK_COOLDOWN_MS` (default 15 min, min 5 min) of the previous one, or when `LINK_MAX_ATTEMPTS_PER_DAY` (default 2, max 3) attempts happened in the last 24h; the bounds mean the env can tighten the guard but never switch it off; the message says when the next attempt is allowed. Rapid repeated pairing requests are a ban signal; wait rather than raising the limits.
 
-Session lock: `link`, `run`, `groups` and `send-brief` take `AUTH_DIR/.gateway.lock` (pid + start time). A second process on the same session refuses to start, because two connections on one account make WhatsApp replace one with the other (440). A lock left by a crashed process (dead pid) is replaced automatically under an exclusive `.gateway.lock.takeover` mutex, so two processes starting together never both hold it. If a process dies during that takeover, the next start refuses and names the `.takeover` file to delete.
+Session lock: `link`, `run`, `groups` and `send-brief` take `AUTH_DIR/.gateway.lock` (pid, start time, and on Linux the boot id and kernel start time of the process, so a pid reused after a crash or reboot does not block a start). A second process on the same session refuses to start, because two connections on one account make WhatsApp replace one with the other (440). A lock left by a crashed process (dead pid) is replaced automatically under an exclusive `.gateway.lock.takeover` mutex, so two processes starting together never both hold it. If a process dies during that takeover, the next start refuses and names the `.takeover` file to delete.
 
 Before the first live attempt, read [live-test-plan.md](live-test-plan.md).
 
@@ -53,7 +53,22 @@ Restart by reopening the same Orca-managed terminal context, running `doctor`, t
 WHATSAPP_ADAPTER=baileys pnpm start
 ```
 
-The socket reconnects with exponential backoff (1s base, 30s cap, plus up to 25% jitter) on transient closes and emits `status`/`disconnect` events. Reconnects are hard-capped: 8 consecutive attempts, 50 per process. The consecutive counter (and the backoff) resets only after a connection stayed open for 60s, so an open/close flap keeps backing off and halts after 8. Fatal codes (401 loggedOut, 403 forbidden, 440 connectionReplaced, 411 multideviceMismatch), an unlinked session (`run` never starts a registration/QR), or reaching a cap halt the adapter permanently: `run` logs `whatsapp_halted` and exits with code **3**. Do not auto-restart on exit code 3 (for systemd: `RestartPreventExitStatus=3`); find the cause first, and re-run `link` only if the device was logged out. In practice a continuous outage of about 2.5 minutes (8 attempts: 1, 2, 4, 8, 16, 30, 30, 30 s plus jitter) halts `run` with exit code 3, as does the 50th reconnect over the life of one process, even if each earlier outage recovered. It does not retry forever by design: after a halt, check `diagnose`, fix the cause (network, WhatsApp status), and start `run` again by hand. The default `mock` adapter is a no-op used for development; it never connects to WhatsApp.
+### Reconnects
+
+`run` reconnects by itself and emits `status`/`disconnect` events:
+
+1. **Quick phase:** up to 8 consecutive attempts after 1, 2, 4, 8, 16, 30, 30 and 30 s, and at most 50 quick attempts in any 24 hours.
+2. **Slow phase**, only for transient closes (408 connection lost, 428 connection closed, 503 service unavailable): after 5, 10 and 15 minutes, then every 15 minutes. A connection that recovers late is therefore picked up within about 19 minutes.
+3. **Halt** with `reconnect_limit` when the outage would exceed 24 hours, or at the end of the quick phase for any other status code.
+
+Every wait has up to 25% random jitter added. The counters and the 24-hour limit reset only after a connection stayed open for 60 s, so an open/close flap keeps slowing down.
+
+Fatal codes (401 loggedOut, 403 forbidden, 440 connectionReplaced, 411 multideviceMismatch) and an unlinked session halt at once in either phase; `run` never starts a registration or QR. A halt is permanent: `run` logs `whatsapp_halted` and exits with code **3**. Never restart automatically on exit code 3 (for systemd: `RestartPreventExitStatus=3`); the built-in [watchdog](watchdog.md) does not either. Check `diagnose`, fix the cause, and start `run` by hand; re-run `link` only if the device was logged out.
+
+A daily brief that falls due while disconnected is not claimed. It is sent after the reconnect, or marked `missed` once it is older than `BRIEF_MAX_AGE_HOURS`.
+
+For alerts, and for an optional start after a crash or reboot, see [watchdog.md](watchdog.md).
+The default `mock` adapter is a no-op used for development; it never connects to WhatsApp.
 
 ## Commands (F4)
 
@@ -63,6 +78,7 @@ pnpm run groups [--json]            # list joined groups (needs a linked session
 pnpm run digest [--hours N] [--json]   # write DATA_DIR/digest-<date>.md, advance watermark
 pnpm run send-brief                 # one outbox pass; prints a JSON result
 pnpm run diagnose                   # metadata-only summary, safe to paste into chat
+pnpm run watch                      # one watchdog check (docs/watchdog.md)
 ```
 
 Keep `run` in an Orca terminal that stays open (the same terminal consumes `check`). A DM that gets no bot reply within `ORCA_REPLY_TIMEOUT_MS` (default 180000; `ORCA_TIMEOUT_MS` only bounds each Orca CLI call) is marked `timed_out`, the user is told once to resend, and a late bot reply is not delivered. The terminal running the gateway must be dedicated to it: polling is a non-consuming `check --peek`, but after each reply it consumes the oldest unread batches until that reply is read, and any unrelated mail older than it is consumed too. Replies are delivered once `ORCA_REPLY_SETTLE_MS` (default 10s) passes with no newer reply, so an "on it" acceptance is replaced by the real answer. An all-empty reply is marked `empty_reply` and the owner is told once. A reply that arrives later than that (for example the result after an acceptance) is forwarded once as a follow-up within `ORCA_FOLLOW_UP_TTL_MS` (default 10 min, checked every 30s while open). The latest reply in the first sweep that sees new replies wins, so an interim progress message can use up the single follow-up. If WhatsApp is down or the rate limiter refuses, the follow-up is retried (up to 10 sweeps). Other send errors drop it (logged). If 100 or more stale rows pile up (Orca's peek window), the loop drains the oldest ones, so new replies are never hidden. Polling starts at `ORCA_POLL_INTERVAL_MS` (default 2000, clamped to 1000 to 60000) and backs off to 10s while idle. If the Orca mailbox cannot be read (for example `no_bound_run` or `parse_error`), checks back off exponentially (1s to 30s, with jitter). After 6 consecutive failures, or one fatal class (`no_bound_run`, `terminal_handle_missing`, `consumer_fenced`, `cli_unavailable`), the DM is marked `check_failed` and the owner is told once, with the failure class named. A failed send is marked `send_failed` and also told once, with the class named. Both are also recorded in the local diagnostic log as `orca_send_failed` / `orca_check_failed` with only the class (closed set: `no_bound_run`, `terminal_handle_missing`, `consumer_fenced`, `bot_not_found`, `bot_busy`, `refused`, `runtime_unavailable`, `timeout`, `parse_error`, `cli_unavailable`, `unknown`); `diagnose` shows counts per class and the latest one. If the gateway's own handler throws on a live DM, the row is settled `failed` (not retried on restart) and the owner is told once (`handler_failed`) when the request row already exists and no reply had gone out yet (if it had, the row is settled `replied` and no notice is sent); a throw before that cannot be announced and is only logged. Settled `dropped` rows (owner or chat no longer valid on resume) and `failed` rows are never resumed again; a staged follow-up that could not be sent within one more TTL is dropped as stale, never sent late. Logs show `dm_check_failed` with `errorKind` and `consecutive`, then `dm_check_circuit_open`. DMs are processed one at a time, so a slow reply delays the ones behind it. All outgoing sends (replies, timeout notices, briefs) share one limiter: `DM_RATE_PER_MINUTE` (default 5, max 20) per 60s and at least 1.5s between sends; a send that would wait more than 120s is refused (`rate_limited`) and recorded as a failure. The limiter is per process: a one-shot `send-brief` starts with an empty window, but the session lock keeps it from running next to `run`. A failed WhatsApp reply (`reply_failed`) or a failed brief (`failed`/`claimed`) is not retried automatically; `doctor` shows the brief counts. After a restart the gateway resumes queued rows and replays unanswered requests with `--retry-request`.
@@ -107,7 +123,7 @@ Metadata-only application logs go to stdout (`JSON` lines): ids, states, counts.
 
 ## Outbox
 
-The outbox convention is `wa-outbox/brief-YYYY-MM-DD.md`. Each file is sent at most once. Files older than `BRIEF_MAX_AGE_HOURS` (default 6, from 07:00 local) are marked `missed` and not sent. `OUTBOX_POLL_MS` sets the poll interval (default 60000).
+The outbox convention is `wa-outbox/brief-YYYY-MM-DD.md`. Each file is sent at most once, and is left alone while WhatsApp is disconnected. Files older than `BRIEF_MAX_AGE_HOURS` (default 6, from 07:00 local) are marked `missed` and not sent. `OUTBOX_POLL_MS` sets the poll interval (default 60000).
 
 ## Unlink / rollback
 
@@ -120,7 +136,7 @@ To provision a fresh pairing, delete the auth directory and run `pnpm run link` 
 
 ## Diagnostic log and `diagnose`
 
-The gateway keeps a small **local** diagnostic log in `DATA_DIR/logs/` (directory `0700`, files `0600`, JSON lines; `logs/` and `data/` are gitignored). Nothing is sent anywhere. Each line holds only: time, stage (`link_started`, `link_outcome`, `qr_shown`, `code_issued`, `pairing_restart`, `pairing_close`, `connection_open`, `connection_close`, `reconnect_scheduled`, `send_rate_limited`, `halted`), the WhatsApp disconnect status code, restart/reconnect counts, the WhatsApp Web version and its source, the rate-limit status, the link attempt outcome and the halt reason. The writer has a fixed field list and strict value patterns, so message content, numbers/JIDs, QR payloads, pairing codes, credentials and raw error/stderr text cannot be written. The directory is always `DATA_DIR/logs` (never configurable elsewhere).
+The gateway keeps a small **local** diagnostic log in `DATA_DIR/logs/` (directory `0700`, files `0600`, JSON lines; `logs/` and `data/` are gitignored). Nothing is sent anywhere. Each line holds only: time, stage (`link_started`, `link_outcome`, `qr_shown`, `code_issued`, `pairing_restart`, `pairing_close`, `connection_open`, `connection_close`, `reconnect_scheduled`, `send_rate_limited`, `halted`), the WhatsApp disconnect status code, restart/reconnect counts, the reconnect phase (`quick`/`slow`), the WhatsApp Web version and its source, the rate-limit status, the link attempt outcome and the halt reason. The writer has a fixed field list and strict value patterns, so message content, numbers/JIDs, QR payloads, pairing codes, credentials and raw error/stderr text cannot be written. The directory is always `DATA_DIR/logs` (never configurable elsewhere).
 
 Rotation: the active file `diag.jsonl` rotates at 256 KiB or when it was idle for 24h; at most 5 rotated files are kept and any older than 14 days are deleted. Failures to write the log are ignored and never affect the gateway.
 

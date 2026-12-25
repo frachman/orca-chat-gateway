@@ -9,7 +9,7 @@ An unset variable uses its default, and so does a variable set to an **empty or 
 <a id="loading-env"></a>
 ## Loading `.env`
 
-`pnpm run doctor|diagnose|link|groups|digest|send-brief` and `pnpm start` each run `tsc` and then `node --env-file=.env dist/src/cli.js <command>`. Node itself parses the file (Node 24; 22.x also works for development); the gateway code does not read it. Rules:
+`pnpm run doctor|diagnose|link|groups|digest|send-brief` and `pnpm start` each run `tsc` (`watch` does not) and then `node --env-file=.env dist/src/cli.js <command>`. Node itself parses the file (Node 24; 22.x also works for development); the gateway code does not read it. Rules:
 
 - Run from the repository root: the path `.env` is relative to the working directory. A missing file stops Node with `.env: not found`.
 - A variable already set in your shell wins over `.env` (this is how `ORCA_TERMINAL_HANDLE` reaches the gateway).
@@ -81,11 +81,20 @@ Off unless `GROUP_REPLY_ALLOWLIST` is non-empty. See [getting-started.md](gettin
 | `LINK_MAX_ATTEMPTS_PER_DAY` | O | `2` | Integer 1..3 (can tighten, never disable). `link` only. | `2` | link |
 | `LINK_COOLDOWN_MS` | O | `900000` | Integer 300000..86400000. `link` only. | `900000` | link |
 
+## Watchdog
+
+Used by `watch` only; see [watchdog.md](watchdog.md).
+
+| Variable | Req | Default | Allowed values | Example | Used by |
+| --- | --- | --- | --- | --- | --- |
+| `WATCHDOG_AUTO_START` | O | `off` | `on` or `off`. `on` lets `watch` open an Orca terminal to start a gateway that is gone. | `off` | watch |
+| `WATCHDOG_WORKTREE` | O | `path:<current directory>` | Orca worktree selector for that terminal. | `path:/srv/orca-chat-gateway` | watch |
+
 ## Paths and diagnostics
 
 | Variable | Req | Default | Accepted values / bounds | Example | Feature |
 | --- | --- | --- | --- | --- | --- |
-| `DATA_DIR` | O | `./data` | Directory (created `0700`). Holds `gateway.db`, `digest-YYYY-MM-DD.md`, `link-attempts.json`, `logs/`, and `auth/`. Relative paths resolve against the working directory, so start the gateway from the same directory every time. | `./data` | All |
+| `DATA_DIR` | O | `./data` | Directory (created `0700`). Holds `gateway.db`, `digest-YYYY-MM-DD.md`, `link-attempts.json`, `gateway-status.json`, `watchdog/`, `logs/`, and `auth/`. Relative paths resolve against the working directory, so start the gateway from the same directory every time. | `./data` | All |
 | `AUTH_DIR` | O | `DATA_DIR/auth` | Directory with the linked-device session. Secret: never commit or share. | `./data/auth` | All WhatsApp commands |
 | `OUTBOX_DIR` | O | `./wa-outbox` | Directory scanned for `brief-YYYY-MM-DD.md`. | `./wa-outbox` | Brief |
 | `WA_WEB_VERSION` | O | fetched at startup (5 s timeout), else Baileys' bundled version | `2.3000.N`-style version; invalid values are ignored. | `2.3000.1000000000` | link, run |

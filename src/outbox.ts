@@ -73,7 +73,7 @@ export interface ProcessOutboxDeps {
   monitoredGroups?: string[];
   maxAgeHours?: number;
   timezone?: string;
-  adapter: Pick<WhatsAppAdapter, 'sendBrief'>;
+  adapter: Pick<WhatsAppAdapter, 'sendBrief' | 'isConnected'>;
   store: GatewayStore;
   now?: Date;
 }
@@ -109,6 +109,9 @@ export async function processOutbox(deps: ProcessOutboxDeps): Promise<OutboxResu
       else result.skipped++;
       continue;
     }
+    // Never claim while offline: a claim is final, so the brief would be lost instead
+    // of going out after the reconnect. It stays eligible until it is too old.
+    if (deps.adapter.isConnected?.() === false) { result.skipped++; log('outbox_brief_waiting', { date, reason: 'not_connected' }); continue; }
     const text = await readFile(path, 'utf8').catch(() => null);
     if (text === null) { result.failed++; log('outbox_brief_unreadable', { date }); continue; }
     const claimed = deps.store.claimOutbox(path, date, target.jid, now.toISOString());
