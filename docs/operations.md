@@ -47,7 +47,7 @@ WHATSAPP_ADAPTER=baileys pnpm run doctor
 
 ## Run / restart
 
-Restart by reopening the same Orca-managed terminal context, running `doctor`, then `run`:
+Restart in the same Orca terminal: run `doctor`, then `run`. (An [automatic start](watchdog.md) opens a new terminal instead; from then on, that is the gateway's terminal.)
 
 ```sh
 WHATSAPP_ADAPTER=baileys pnpm start
@@ -61,13 +61,14 @@ WHATSAPP_ADAPTER=baileys pnpm start
 2. **Slow phase**, only for transient closes (408 connection lost, 428 connection closed, 503 service unavailable): after 5, 10 and 15 minutes, then every 15 minutes. A connection that recovers late is therefore picked up within about 19 minutes.
 3. **Halt** with `reconnect_limit` when the outage would exceed 24 hours, or at the end of the quick phase for any other status code.
 
-Every wait has up to 25% random jitter added. The counters and the 24-hour limit reset only after a connection stayed open for 60 s, so an open/close flap keeps slowing down.
+Every wait has up to 25% random jitter added. The count of consecutive attempts and the 24-hour outage limit reset only after a connection stayed open for 60 s, so an open/close flap keeps slowing down. The quota of 50 quick attempts is a rolling 24-hour window: a stable connection does not reset it.
 
 Fatal codes (401 loggedOut, 403 forbidden, 440 connectionReplaced, 411 multideviceMismatch) and an unlinked session halt at once in either phase; `run` never starts a registration or QR. A halt is permanent: `run` logs `whatsapp_halted` and exits with code **3**. Never restart automatically on exit code 3 (for systemd: `RestartPreventExitStatus=3`); the built-in [watchdog](watchdog.md) does not either. Check `diagnose`, fix the cause, and start `run` by hand; re-run `link` only if the device was logged out.
 
 A daily brief that falls due while disconnected is not claimed. It is sent after the reconnect, or marked `missed` once it is older than `BRIEF_MAX_AGE_HOURS`.
 
-For alerts, and for an optional start after a crash or reboot, see [watchdog.md](watchdog.md).
+For alerts, and for an optional automatic start after a crash or reboot, see [watchdog.md](watchdog.md).
+
 The default `mock` adapter is a no-op used for development; it never connects to WhatsApp.
 
 ## Commands (F4)

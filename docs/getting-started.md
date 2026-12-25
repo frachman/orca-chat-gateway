@@ -82,7 +82,7 @@ Logs are JSON lines with ids and counts, never message bodies. `run` stores allo
 
 ## 8. First DM test
 
-From the owner phone, send a short text DM to the gateway number. Expect a reply from your bot (a plain message; if your DM was itself a reply to another message, the answer quotes your message). Default wait up to 3 min; an acceptance like "on it" is superseded by the real answer after a 10 s quiet window). If nothing arrives, see [troubleshooting.md](troubleshooting.md).
+From the owner phone, send a short text DM to the gateway number. Expect a reply from your bot (a plain message; if your DM was itself a reply to another message, the answer quotes your message). The default wait is up to 3 min; an acceptance like "on it" is superseded by the real answer after a 10 s quiet window. If nothing arrives, see [troubleshooting.md](troubleshooting.md).
 
 ## 9. Daily brief (optional)
 
@@ -123,6 +123,8 @@ Rollback: `GROUP_REPLY_ALLOWLIST='[]'` and restart.
 
 Stop with Ctrl-C (the gateway finishes the in-flight message and releases the session lock), then in the **same** Orca terminal: `corepack pnpm run doctor`, `corepack pnpm start`. Pending DMs resume without asking the bot twice.
 
+The same-terminal rule is for restarts by hand. If you use the [watchdog](watchdog.md) with automatic start, it opens a **new** terminal; that one is then the gateway's terminal, also for later restarts by hand. Run `corepack pnpm run watch --pause` before maintenance and `corepack pnpm run watch --resume` afterwards.
+
 ## Unlink / rollback
 
 1. Ctrl-C the gateway.
@@ -139,7 +141,7 @@ Stop with Ctrl-C (the gateway finishes the in-flight message and releases the se
 
 ## After exit code 3
 
-Exit code **3** means WhatsApp was halted and will **not** be retried automatically: logged out, rejected, replaced by another connection (440), session not linked, or an outage that lasted about 24 hours (`reconnect_limit`). Shorter network outages do not end `run`; it keeps retrying. Do not wrap `run` in a loop that restarts it on exit code 3. For a safe automatic start after a crash or reboot, use the [watchdog](watchdog.md), which never starts a halted gateway.
+Exit code **3** means WhatsApp was halted and will **not** be retried automatically: logged out, rejected, replaced by another connection (440), session not linked, or the retries were used up (`reconnect_limit`). For network-type closes (408, 428, 503) that takes about 24 hours, so shorter outages do not end `run`. For any other status code it can happen within minutes. Do not wrap `run` in a loop that restarts it on exit code 3. For a safe automatic start after a crash or reboot, use the [watchdog](watchdog.md), which never starts a halted gateway.
 
 1. `corepack pnpm run diagnose`: read the halt reason (`fatal_<code>`, `not_linked`, `reconnect_limit`).
 2. Check the phone for restriction or warning messages. If there are any, stop and wait.

@@ -45,6 +45,7 @@ What works today, and what you have to turn on:
 | Group ingest (`GROUP_ALLOWLIST`, text only, read-only) and digest (`digest`, hourly refresh) | Working | Off until groups are listed |
 | Morning brief delivery (`wa-outbox/brief-YYYY-MM-DD.md` to owner DM or brief group) | Delivery works; the gateway does **not** generate briefs, you supply the automation | Off until `BRIEF_RECIPIENT` is set |
 | F5 owner mention-reply in allowlisted groups (summary / action items, EN + ID) | Working | Off until `GROUP_REPLY_ALLOWLIST` is set |
+| [Watchdog](docs/watchdog.md): alerts when the gateway is down or disconnected, optional automatic start | Working; reboot not tested live | Off until you schedule `watch`; automatic start also needs `WATCHDOG_AUTO_START=on` |
 | Media, retention purge | Not implemented (`RAW_RETENTION_DAYS` / `DIGEST_RETENTION_DAYS` are not enforced) | n/a |
 
 ## Quick start: your first reply
@@ -80,7 +81,7 @@ Now send a text DM from your owner phone to the gateway number. Your bot's answe
 
 The full walkthrough, including groups, the brief and mention replies, is [docs/getting-started.md](docs/getting-started.md). The default adapter is a no-op `mock`: nothing connects to WhatsApp unless you set `WHATSAPP_ADAPTER=baileys`.
 
-Scripts: `doctor`, `diagnose`, `link`, `start` (= `run`), `groups`, `digest`, `send-brief`, `watch`; extra arguments are passed on (`corepack pnpm run groups --json`). Use `pnpm run link` and `pnpm run doctor`, not `pnpm link` / `pnpm doctor` (pnpm builtins). Each script runs `tsc` first, then `node --env-file=.env dist/src/cli.js <command>`; run from the repository root, where `.env` lives. Without pnpm: `node --env-file=.env dist/src/cli.js <command>`.
+Scripts: `doctor`, `diagnose`, `link`, `start` (= `run`), `groups`, `digest`, `send-brief`, `watch`; extra arguments are passed on (`corepack pnpm run groups --json`). Use `pnpm run link` and `pnpm run doctor`, not `pnpm link` / `pnpm doctor` (pnpm builtins). Each script except `watch` runs `tsc` first, then `node --env-file=.env dist/src/cli.js <command>`; `watch` uses the existing `dist/`. Always run from the repository root, where `.env` lives. Without pnpm: `node --env-file=.env dist/src/cli.js <command>`.
 
 ## Documentation
 
@@ -90,7 +91,7 @@ Scripts: `doctor`, `diagnose`, `link`, `start` (= `run`), `groups`, `digest`, `s
 | [Configuration](docs/configuration.md) | Every environment variable, bounds, cross-rules, minimal `.env` |
 | [Troubleshooting](docs/troubleshooting.md) | Symptom to diagnosis (exit code 3, Orca errors, JSON in `.env`, F5) |
 | [Choosing a group mode](docs/group-modes.md) | Digest vs brief vs mention replies, and which bot answers |
-| [Safe brief automation](docs/brief-automation.md) · [Upgrading](docs/upgrading.md) | Writing the outbox file safely; DB migration behavior |
+| [Safe brief automation](docs/brief-automation.md) · [Upgrading](docs/upgrading.md) | Writing the outbox file safely; release notes, upgrade steps, rollback, DB migration |
 | [Watchdog](docs/watchdog.md) | Alerts when the gateway is down, and optional automatic start (off by default) |
 | [Operations](docs/operations.md) | Day-2 details: pairing flow, lock, logs, diagnostics, outbox |
 | [Architecture](docs/architecture.md) | Components, flows, Orca contract |
