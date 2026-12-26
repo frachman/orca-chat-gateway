@@ -42,6 +42,8 @@ Neither opens the WhatsApp session or prints secrets. (`doctor` creates `DATA_DI
 
 - `GROUP_ALLOWLIST must be JSON; wrap the whole value in single quotes...`: write `GROUP_ALLOWLIST='[{"name":"Team","jid":"1203630xxxxxxxxx@g.us"}]'`. Without single quotes the shell strips the double quotes.
 - `... must be a JSON array of objects with name and jid`: `GROUP_ALLOWLIST` takes objects, not plain JID strings.
+- `DIGEST_REPLY_GROUPS must be a JSON array of objects ...`: same shape as `GROUP_ALLOWLIST`, not plain strings.
+- `DIGEST_REPLY_GROUPS may only list groups that are also in GROUP_REPLY_ALLOWLIST`: add the group to `GROUP_REPLY_ALLOWLIST`, or remove it here. If you turned F5 off, clear both. For a read-only group use `GROUP_ALLOWLIST` alone.
 - `BRIEF_GROUP_ALLOWLIST` / `GROUP_REPLY_ALLOWLIST ... array of group JID strings (not objects)`: these take plain strings: `'["1203630xxxxxxxxx@g.us"]'`.
 - `<KEY> looks like another variable assignment`: the line before had `KEY=` followed only by spaces, which Node's parser merges with the next line. Delete the trailing spaces.
 - An empty value (`GROUP_REPLY_ALLOWLIST=`) counts as unset (default `[]`). Use `'[]'` or comment the line out; both are fine.
@@ -53,6 +55,7 @@ Neither opens the WhatsApp session or prints secrets. (`doctor` creates `DATA_DI
 - Overlap errors: a group in `GROUP_ALLOWLIST` cannot be a brief destination.
 - File not sent: the name must be exactly `brief-YYYY-MM-DD.md` in `OUTBOX_DIR`; files older than `BRIEF_MAX_AGE_HOURS` from 07:00 local are `missed`; a file is attempted once (`doctor`: `Outbox briefs failed/claimed` counts failures; they are not resent). To resend, write a new file for a current date.
 - Log shows `outbox_brief_waiting` (`reason: not_connected`): the brief is due but WhatsApp is disconnected. Nothing is lost; it goes out after the reconnect, or becomes `missed` once it is older than `BRIEF_MAX_AGE_HOURS`.
+- The brief says a reply group had no messages: reply groups are not in the digest by default. List the group in `DIGEST_REPLY_GROUPS`, restart, and check that `doctor` shows `Reply groups in the digest: 1` ([group-modes.md](group-modes.md#reply-groups-in-the-digest)). Then run `corepack pnpm run digest --hours 24`, or wait for the hourly refresh.
 - The repo creates no brief automation; see [getting-started.md](getting-started.md#9-daily-brief-optional).
 
 ## F5

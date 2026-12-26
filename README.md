@@ -22,8 +22,16 @@ Send a direct message to a dedicated WhatsApp number from your own phone and get
 - **Owner-only.** Only your own phone number can talk to the bot. Direct messages from anyone else are dropped before anything is stored.
 - **Monitored groups: read-only.** Groups you list in `GROUP_ALLOWLIST` are stored as text (no media), summarized into a local markdown digest and refreshed hourly. The gateway never sends anything to them.
 - **A brief you control.** Drop a file into the outbox and the gateway delivers it once, to your DM or to a separate private group you designate. The gateway does not write briefs; you bring the automation.
-- **Mention replies (optional, off by default).** In a separate allowlisted group, mention the bot with a fixed command (summary or action items) and the gateway posts a quoted reply. Only the owner can trigger it. The gateway stores that group's text so it has something to summarize.
+- **Mention replies (optional, off by default).** In a separate allowlisted group, mention the bot with a fixed command (summary or action items) and the gateway posts a quoted reply. Only the owner can trigger it. The gateway stores that group's text so it has something to summarize, and adds it to the digest only if you [select the group](docs/group-modes.md#reply-groups-in-the-digest).
 - **Local state.** SQLite on disk, linked-device session under your `DATA_DIR`, logs with ids and counts but never message text. Text still travels through WhatsApp itself and to whatever your Orca bot is allowed to do with it.
+
+## What's new
+
+- Reply groups you select can be part of the daily digest (`DIGEST_REPLY_GROUPS`, off by default).
+- `run` survives network outages of up to 24 hours.
+- An optional [watchdog](docs/watchdog.md) reports a gateway that is down and can start it again.
+
+All changes: [CHANGELOG](CHANGELOG.md).
 
 ## Architecture
 
@@ -43,6 +51,7 @@ What works today, and what you have to turn on:
 | --- | --- | --- |
 | Owner DM to Orca bot and back (timeouts, restart-safe; quotes your message when it was a reply) | Working (controlled pilot) | On with `WHATSAPP_ADAPTER=baileys` |
 | Group ingest (`GROUP_ALLOWLIST`, text only, read-only) and digest (`digest`, hourly refresh) | Working | Off until groups are listed |
+| Selected reply groups in the digest (`DIGEST_REPLY_GROUPS`) | Working; not yet tested live | Off until groups are listed |
 | Morning brief delivery (`wa-outbox/brief-YYYY-MM-DD.md` to owner DM or brief group) | Delivery works; the gateway does **not** generate briefs, you supply the automation | Off until `BRIEF_RECIPIENT` is set |
 | F5 owner mention-reply in allowlisted groups (summary / action items, EN + ID) | Working | Off until `GROUP_REPLY_ALLOWLIST` is set |
 | [Watchdog](docs/watchdog.md): alerts when the gateway is down or disconnected, optional automatic start | Working; reboot not tested live | Off until you schedule `watch`; automatic start also needs `WATCHDOG_AUTO_START=on` |
@@ -92,6 +101,7 @@ Scripts: `doctor`, `diagnose`, `link`, `start` (= `run`), `groups`, `digest`, `s
 | [Troubleshooting](docs/troubleshooting.md) | Symptom to diagnosis (exit code 3, Orca errors, JSON in `.env`, F5) |
 | [Choosing a group mode](docs/group-modes.md) | Digest vs brief vs mention replies, and which bot answers |
 | [Safe brief automation](docs/brief-automation.md) · [Upgrading](docs/upgrading.md) | Writing the outbox file safely; release notes, upgrade steps, rollback, DB migration |
+| [Changelog](CHANGELOG.md) | What changed, newest first |
 | [Watchdog](docs/watchdog.md) | Alerts when the gateway is down, and optional automatic start (off by default) |
 | [Operations](docs/operations.md) | Day-2 details: pairing flow, lock, logs, diagnostics, outbox |
 | [Architecture](docs/architecture.md) | Components, flows, Orca contract |

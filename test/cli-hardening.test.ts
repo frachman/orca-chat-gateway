@@ -15,7 +15,7 @@ async function runCli(env: Record<string, string>, argv: string[]): Promise<{ co
   const errWrite = process.stderr.write.bind(process.stderr);
   let out = ''; let err = '';
   // Isolate from the developer's shell: no real orca, no exported gateway config.
-  const CONFIG_KEYS = ['BOT_NAME', 'GROUP_ALLOWLIST', 'BRIEF_GROUP_ALLOWLIST', 'GROUP_REPLY_ALLOWLIST', 'BRIEF_RECIPIENT', 'TIMEZONE', 'DM_RATE_PER_MINUTE', 'AUTH_DIR', 'OUTBOX_DIR', 'GROUP_REPLY_BOT_NAME', 'GROUP_REPLY_MAX_PER_WINDOW'];
+  const CONFIG_KEYS = ['BOT_NAME', 'GROUP_ALLOWLIST', 'BRIEF_GROUP_ALLOWLIST', 'GROUP_REPLY_ALLOWLIST', 'BRIEF_RECIPIENT', 'TIMEZONE', 'DM_RATE_PER_MINUTE', 'AUTH_DIR', 'OUTBOX_DIR', 'GROUP_REPLY_BOT_NAME', 'GROUP_REPLY_MAX_PER_WINDOW', 'DIGEST_REPLY_GROUPS'];
   for (const k of CONFIG_KEYS) delete process.env[k];
   Object.assign(process.env, { ORCA_CLI_PATH: '/nonexistent/orca' }, env);
   process.stdout.write = ((c: string | Uint8Array) => { out += String(c); return true; }) as typeof process.stdout.write;

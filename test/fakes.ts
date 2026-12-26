@@ -18,6 +18,7 @@ export interface FakeConfigOverrides {
   briefGroupAllowlist?: string[];
   groupReplyAllowlist?: string[];
   groupReplyMaxPerWindow?: number;
+  digestReplyGroups?: { name: string; jid: string }[];
   groupReplyBotName?: string;
   briefMaxAgeHours?: number;
   digestHours?: number;
@@ -43,6 +44,7 @@ export function testConfig(overrides: FakeConfigOverrides = {}): GatewayConfig {
     briefGroupAllowlist: overrides.briefGroupAllowlist ?? [],
     groupReplyAllowlist: overrides.groupReplyAllowlist ?? [],
     groupReplyMaxPerWindow: overrides.groupReplyMaxPerWindow ?? 3,
+    ...(overrides.digestReplyGroups !== undefined ? { digestReplyGroups: overrides.digestReplyGroups } : {}),
     ...(overrides.groupReplyBotName !== undefined ? { groupReplyBotName: overrides.groupReplyBotName } : {}),
     briefMaxAgeHours: overrides.briefMaxAgeHours ?? 6,
     digestHours: overrides.digestHours ?? 24,

@@ -190,6 +190,7 @@ export async function runDoctor(config: GatewayConfig, orca?: Pick<OrcaOrchestra
     if (groupBot === config.botName) process.stdout.write('Group reply bot: same as BOT_NAME (it sees owner DMs; use a dedicated GROUP_REPLY_BOT_NAME for any group other than the owner-only assistant group)\n');
     else process.stdout.write(`Group reply bot ${JSON.stringify(groupBot)}: ${await describeBotCheck(status === 'unavailable' ? null : (orca ?? new OrcaOrchestrator(config.orcaCliPath, config.orcaTimeoutMs)), groupBot)}\n`);
   }
+  process.stdout.write(`Reply groups in the digest: ${config.digestReplyGroups?.length ? `${config.digestReplyGroups.length} (their text reaches the brief)` : 'none'}\n`);
   process.stdout.write(`Watchdog auto-start: ${config.watchdogAutoStart ? 'on' : 'off'}\n`);
   process.stdout.write(`Digest watermark: ${watermark ?? 'none'}\n`);
   process.stdout.write(`Pending DM rows: ${pendingDm.n}\n`);

@@ -93,6 +93,8 @@ GROUP_ALLOWLIST='[{"name":"Team","jid":"1203630xxxxxxxxx@g.us"}]'
 BRIEF_GROUP_ALLOWLIST='["1203630xxxxxxxxx@g.us"]'
 # array of plain group JID strings (F5: owner mentions there get a reply; default [] = off)
 GROUP_REPLY_ALLOWLIST='["1203630xxxxxxxxx@g.us"]'
+# array of objects again (reply groups whose text also goes into the digest; default [] = none)
+DIGEST_REPLY_GROUPS='[{"name":"Project","jid":"1203630xxxxxxxxx@g.us"}]'
 ```
 
 An invalid or wrongly shaped value fails startup with a message that states the expected format, without echoing the value.
@@ -116,7 +118,9 @@ Observability: stdout logs `group_mention_accepted` / `group_mention_dropped` (`
 
 Which bot answers: `GROUP_REPLY_BOT_NAME` (default `BOT_NAME`). **Before you add any group other than the owner-only personal assistant group to `GROUP_REPLY_ALLOWLIST`, create a dedicated Orca bot with no DM or other private context and set `GROUP_REPLY_BOT_NAME` to it**, for example `GROUP_REPLY_BOT_NAME=<group-bot-name>` for the group `<group-jid>@g.us`. Otherwise injected group text could get the DM bot to repeat private content into that group. `doctor` prints which bot is used, and warns when it is `BOT_NAME`.
 
-Rollback: set `GROUP_REPLY_ALLOWLIST='[]'` and restart. Stored context stays in `DATA_DIR/gateway.db` (`reply_group_msg`) until you delete it.
+To include a reply group in the daily digest, see [group-modes.md](group-modes.md#reply-groups-in-the-digest).
+
+Rollback: set `GROUP_REPLY_ALLOWLIST='[]'` (and `DIGEST_REPLY_GROUPS='[]'` if you set it, otherwise startup fails) and restart. Stored context stays in `DATA_DIR/gateway.db` (`reply_group_msg`) until you delete it.
 
 ## Logs
 

@@ -59,7 +59,7 @@ Preconditions: DM replies and the brief to the brief group already work. The bri
 
 If `diagnose` shows `failed`, it names the error class and frame (for example `last failure TypeError in generateWAMessageFromContent messages.js:718`). Paste that line; it holds no message text or numbers. The first live run failed this way: every group reply quoted the mention with a key only, and Baileys 7.2.4 needs the quoted message content as well. That is fixed, and a regression test now builds each reply with the real Baileys message builder.
 
-Stop at once and set `GROUP_REPLY_ALLOWLIST='[]'` if the bot sends anything you did not ask for, replies to a non-owner, or posts more than one reply to one mention.
+Stop at once and set `GROUP_REPLY_ALLOWLIST='[]'` (and `DIGEST_REPLY_GROUPS='[]'` if you set it) if the bot sends anything you did not ask for, replies to a non-owner, or posts more than one reply to one mention.
 
 ## Rollback
 

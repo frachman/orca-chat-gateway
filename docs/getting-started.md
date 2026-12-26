@@ -117,7 +117,9 @@ Restart `run`; `doctor` shows `Group mention replies: on for 1 group(s)`. The ga
 
 Windows: `6h` / `6 jam` (hours) or `50 msgs` / `50 pesan` (messages; still limited to the last 72 h). Default 24 h; hard limits **72 h** and **200 messages** (larger values are clamped). Examples: `@bot summary`, `@bot action items 50 msgs`, `@bot ringkasan 6 jam`, `@bot tugas`. Fixed commands only: the text must be one command, an optional window and a few filler words, otherwise the owner gets one short help text (at most once per group per 10 min). Non-owner mentions are ignored. Free text is never forwarded to the bot. Per-group cap: `GROUP_REPLY_MAX_PER_WINDOW` sends per 10 min. A group listed in `GROUP_ALLOWLIST` can never be a reply group.
 
-Rollback: `GROUP_REPLY_ALLOWLIST='[]'` and restart.
+Want this group in the daily digest and brief too? Add it to `DIGEST_REPLY_GROUPS`, after reading [who then sees its text](group-modes.md#reply-groups-in-the-digest).
+
+Rollback: `GROUP_REPLY_ALLOWLIST='[]'`, and `DIGEST_REPLY_GROUPS='[]'` if you set it, then restart.
 
 ## Restart
 
@@ -130,7 +132,7 @@ The same-terminal rule is for restarts by hand. If you use the [watchdog](watchd
 1. Ctrl-C the gateway.
 2. Phone: WhatsApp > Linked Devices > unlink the gateway device.
 3. Delete `DATA_DIR/auth` (and `DATA_DIR` for a full reset). A fresh `link` follows the same attempt guards.
-4. Feature rollback without unlinking: clear `BRIEF_RECIPIENT` (no brief) or set `GROUP_REPLY_ALLOWLIST='[]'` (no F5), then restart.
+4. Feature rollback without unlinking: clear `BRIEF_RECIPIENT` (no brief) or set `GROUP_REPLY_ALLOWLIST='[]'` (no F5; also `DIGEST_REPLY_GROUPS='[]'` if you set it), then restart.
 
 ## Daily operation
 
