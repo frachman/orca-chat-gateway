@@ -92,6 +92,12 @@ test('Node --env-file loads a real-format .env: single-quoted JSON works and emp
     const d = spawnSync(process.execPath, [`--env-file=${envFile}`, join(root, 'dist', 'src', 'cli.js'), 'doctor'], { env: { ...cleanEnv, PATH: '/nonexistent', ORCA_CLI_PATH: '/nonexistent/orca' }, encoding: 'utf8' });
     assert.equal(d.status, 0, d.stderr);
     assert.match(d.stdout, /Group allowlist: 1 configured/);
+    assert.match(d.stdout, /^Reply groups in the digest: none$/m);
+    await writeFile(envFile, ENV_FIXTURE.replace('GROUP_REPLY_ALLOWLIST=\n', `GROUP_REPLY_ALLOWLIST='["1203630000002@g.us"]'\nDIGEST_REPLY_GROUPS='[{"name":"Fake Project","jid":"1203630000002@g.us"}]'\n`) + `DATA_DIR=${join(dir, 'data')}\n`);
+    const on = spawnSync(process.execPath, [`--env-file=${envFile}`, join(root, 'dist', 'src', 'cli.js'), 'doctor'], { env: { ...cleanEnv, PATH: '/nonexistent', ORCA_CLI_PATH: '/nonexistent/orca' }, encoding: 'utf8' });
+    assert.equal(on.status, 0, on.stderr);
+    assert.match(on.stdout, /^Reply groups in the digest: 1 \(their text reaches the brief\)$/m);
+    assert.ok(!on.stdout.includes('Fake Project') && !on.stdout.includes('1203630000002'));
     assert.ok(!d.stdout.includes('1203630000000') && !d.stdout.includes('6280000001234'));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

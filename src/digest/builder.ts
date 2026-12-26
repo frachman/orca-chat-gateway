@@ -30,11 +30,14 @@ export function buildReplySections(sections: DigestSection[], budgetBytes: numbe
     const lines = messages.map((m) => `- ${m.timestamp} ${m.sender}: ${m.text}\n`);
     const heading = `\n## ${group}\n`;
     const note = (n: number): string => `[${n} older messages omitted at the size limit.]\n`;
+    if (bytes(heading + lines.join('')) <= share) { text += heading + lines.join(''); return; }
     let size = bytes(heading) + bytes(note(lines.length));
     let first = lines.length;
+    // No room for even the heading and the note: leave the section out, but report it as cut.
+    if (size > share) { omitted += first; return; }
     while (first > 0 && size + bytes(lines[first - 1]!) <= share) size += bytes(lines[--first]!);
     omitted += first;
-    text += `${heading}${first > 0 ? note(first) : ''}${lines.slice(first).join('')}`;
+    text += `${heading}${note(first)}${lines.slice(first).join('')}`;
   });
   return { text, omitted };
 }

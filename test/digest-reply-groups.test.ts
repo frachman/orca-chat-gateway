@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { loadConfig, parseDigestReplyGroups, validateConfig } from '../src/config.js';
 import { DmLoop } from '../src/dmLoop.js';
 import { MAX_STORED_CONTEXT_PER_GROUP, ReplyGroupContext } from '../src/groupReply.js';
+import { buildReplySections } from '../src/digest/builder.js';
 import { buildDigestForWindow } from '../src/groups.js';
 import { GatewayStore } from '../src/store.js';
 import { FakeAdapter, FakeOrchestrator, TEST_GROUP, TEST_GROUP_OTHER, TEST_OWNER, TEST_STRANGER, botReply, testConfig } from './fakes.js';
@@ -164,7 +165,7 @@ test('a busy reply group keeps its newest messages, says what was cut, and never
   } finally { cleanup(); }
 });
 
-test('the stored-row cap per group is larger than any digest section, so it never cuts the digest first', () => {
+test('the newest messages are in the digest even when the group exceeds the stored-row cap', () => {
   const { store, reply, digest, cleanup } = setup({ digestReplyGroups: [{ name: 'Project A', jid: REPLY_A }] });
   try {
     store.db.exec('BEGIN');
@@ -175,6 +176,19 @@ test('the stored-row cap per group is larger than any digest section, so it neve
     assert.ok(record.full.includes(`: m${MAX_STORED_CONTEXT_PER_GROUP + 4}.`));
     assert.match(record.full, /older messages omitted at the size limit/);
   } finally { cleanup(); }
+});
+
+test('reply sections: an exact fit is not cut, one byte less cuts the oldest, and no section exceeds a tiny budget', () => {
+  const messages = ['one', 'two', 'three'].map((text) => ({ group: 'A', sender: 's', text: text.repeat(30), timestamp: NOW.toISOString() }));
+  const full = buildReplySections([{ group: 'A', messages }], 10_000);
+  assert.equal(full.omitted, 0);
+  const exact = Buffer.byteLength(full.text);
+  assert.deepEqual(buildReplySections([{ group: 'A', messages }], exact), full);
+  const cut = buildReplySections([{ group: 'A', messages }], exact - 1);
+  assert.equal(cut.omitted, 1);
+  assert.ok(cut.text.includes('[1 older messages omitted') && !cut.text.includes('oneone') && cut.text.includes('threethree'));
+  assert.ok(Buffer.byteLength(cut.text) < exact);
+  assert.deepEqual(buildReplySections([{ group: 'A', messages }], 10), { text: '', omitted: 3 });
 });
 
 // ---------- trust boundaries ----------

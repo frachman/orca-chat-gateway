@@ -55,7 +55,7 @@ Neither opens the WhatsApp session or prints secrets. (`doctor` creates `DATA_DI
 - Overlap errors: a group in `GROUP_ALLOWLIST` cannot be a brief destination.
 - File not sent: the name must be exactly `brief-YYYY-MM-DD.md` in `OUTBOX_DIR`; files older than `BRIEF_MAX_AGE_HOURS` from 07:00 local are `missed`; a file is attempted once (`doctor`: `Outbox briefs failed/claimed` counts failures; they are not resent). To resend, write a new file for a current date.
 - Log shows `outbox_brief_waiting` (`reason: not_connected`): the brief is due but WhatsApp is disconnected. Nothing is lost; it goes out after the reconnect, or becomes `missed` once it is older than `BRIEF_MAX_AGE_HOURS`.
-- The brief says a reply group had no messages: reply groups are not in the digest by default. List the group in `DIGEST_REPLY_GROUPS`, restart, and check that `doctor` shows `Reply groups in the digest: 1` ([group-modes.md](group-modes.md#reply-groups-in-the-digest)). Then run `corepack pnpm run digest --hours 24`, or wait for the hourly refresh.
+- The brief says a reply group had no messages: reply groups are not in the digest by default. List the group in `DIGEST_REPLY_GROUPS`, restart, and check that `doctor` shows `Reply groups in the digest: 1` ([group-modes.md](group-modes.md#reply-groups-in-the-digest)). Then wait for the hourly refresh (the first one comes one hour after start), which always covers the last `DIGEST_HOURS`. Do not use `digest --hours` for this: once `digest` has run before, it starts at the previous run instead, and writes that shorter window over today's file until the next refresh.
 - The repo creates no brief automation; see [getting-started.md](getting-started.md#9-daily-brief-optional).
 
 ## F5

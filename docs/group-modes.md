@@ -43,7 +43,7 @@ DIGEST_REPLY_GROUPS='[{"name":"Project","jid":"1203630xxxxxxxxx@g.us"}]'
 - The digest window is the same as for monitored groups. Text stored before you turned the option on is included if it falls inside the window.
 - Not included, because the gateway does not store it: your commands to the bot, other members' messages that mention the bot, the bot's own messages, and media.
 - If a group moved from `GROUP_ALLOWLIST`, the messages stored while it was monitored appear in the same section, once each. Without the option, those older messages still show up under the group's JID until they fall out of the window.
-- Each message is cut at 500 characters and cleaned like the context for replies. Selected groups share the space the monitored groups leave free in the 20,000-byte digest. A group that does not fit keeps its newest messages and says how many older ones were left out.
+- Each message is cut at 500 characters and cleaned like the context for replies. Selected groups share the space the monitored groups leave free in the 20,000-byte digest. A group that does not fit keeps its newest messages and says how many older ones were left out. The `Messages` count at the end of the digest includes them. At most the newest 2,000 messages per group are stored; older ones are gone and not counted.
 - Replies do not change: the group bot still gets only that group's own stored messages, never the digest.
 
 `doctor` shows `Reply groups in the digest: N`. To undo, set `DIGEST_REPLY_GROUPS='[]'` and restart. Digest files and briefs already written keep the text until you delete them.
