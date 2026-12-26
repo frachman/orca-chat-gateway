@@ -181,7 +181,7 @@ test('the newest messages are in the digest even when the group exceeds the stor
 test('reply sections: an exact fit is not cut, one byte less cuts the oldest, and no section exceeds a tiny budget', () => {
   const messages = ['one', 'two', 'three'].map((text) => ({ group: 'A', sender: 's', text: text.repeat(30), timestamp: NOW.toISOString() }));
   const full = buildReplySections([{ group: 'A', messages }], 10_000);
-  assert.equal(full.omitted, 0);
+  assert.deepEqual(full, { text: `\n## A\n${messages.map((m) => `- ${m.timestamp} s: ${m.text}\n`).join('')}`, omitted: 0 }, 'no omitted note when everything fits');
   const exact = Buffer.byteLength(full.text);
   assert.deepEqual(buildReplySections([{ group: 'A', messages }], exact), full);
   const cut = buildReplySections([{ group: 'A', messages }], exact - 1);
