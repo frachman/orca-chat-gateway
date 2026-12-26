@@ -38,5 +38,6 @@ Out of scope: media, auto-replies to monitored groups, LLM summaries, creating t
 
 ## F5 status
 
+- Selected reply groups can also feed the digest with `DIGEST_REPLY_GROUPS` (default none). See [group-modes.md](group-modes.md#reply-groups-in-the-digest).
 - Owner-mention replies in `GROUP_REPLY_ALLOWLIST` groups (default off): fixed commands summary / action items (EN + ID), capped window, untrusted-DATA prompt wrapper, quoted reply via the dedicated `sendGroupReply`, per-group cap plus the shared limiter. See [security](security.md#group-mention-replies-f5-default-off).
 - Fix after the first live run: every group reply failed with `TypeError` (`group_reply_failed`, nothing sent, no Orca call). The quote passed to Baileys had only a key; Baileys 7.2.4 builds `contextInfo.quotedMessage` from the quoted message content and threw. Quotes now always carry the mention's text, and a regression test runs real-shaped group upserts through the real Baileys message builder. `group_reply_failed` now records a safe error class and top stack frame, and the command parser accepts real client formats (mention tokens incl. LID digits and display names, markup, unicode spaces, NFKC, punctuation, emoji).

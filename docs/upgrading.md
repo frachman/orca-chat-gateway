@@ -6,7 +6,7 @@
 2. Stop the gateway with Ctrl-C in its terminal.
 3. Back up `DATA_DIR/gateway.db` together with its `-wal` and `-shm` files, if present.
 4. Update the checkout (`git pull`), then `corepack pnpm install --frozen-lockfile`.
-5. Read the release notes below, then run `corepack pnpm run doctor` and `corepack pnpm start` in the same terminal.
+5. Read the release notes below (short list of changes: [CHANGELOG](../CHANGELOG.md)), then run `corepack pnpm run doctor` and `corepack pnpm start` in the same terminal.
 6. When the gateway is connected, resume the watchdog: `corepack pnpm run watch --resume`.
 
 ## Unreleased: long outages and the watchdog
@@ -24,6 +24,14 @@
 **New and off by default:** `pnpm run watch` with `WATCHDOG_AUTO_START` and `WATCHDOG_WORKTREE`. Without a scheduler and `WATCHDOG_AUTO_START=on`, nothing is started automatically.
 
 **Rollback:** first disable the watchdog automation (`orca automations edit <id> --disabled`): older versions have no `watch` command, so every check would count as a report. Then stop the gateway, go back to the previous version and start `run`. This release does not change the database and needs no new pairing. An older version ignores the new files.
+
+## Unreleased: reply groups in the digest
+
+**Nothing changes until you set it.** Without `DIGEST_REPLY_GROUPS` the digest is the same as before; `doctor` prints one more line.
+
+**New and off by default:** `DIGEST_REPLY_GROUPS` adds chosen reply groups to the digest. Read the [privacy note](group-modes.md#reply-groups-in-the-digest) first: their text then reaches everyone who gets the brief.
+
+**Rollback:** set `DIGEST_REPLY_GROUPS='[]'` and restart. Going back to an older version also works: it ignores the variable. There is no database change and no new pairing.
 
 ## Database and configuration
 

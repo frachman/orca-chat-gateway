@@ -10,6 +10,8 @@ export interface GatewayConfig {
   // Orca bot that answers group requests (default = botName). A dedicated bot
   // without DM/private context is recommended (see docs/security.md).
   groupReplyBotName?: string;
+  // Reply groups whose stored text also goes into the digest (default empty = none).
+  digestReplyGroups?: { name: string; jid: string }[];
   briefMaxAgeHours: number; digestHours: number; outboxPollMs: number;
   timezone: string; rawRetentionDays: number; digestRetentionDays: number;
   outboxDir: string; dataDir: string; authDir: string; maxTextLength: number; dmRatePerMinute: number;
@@ -113,6 +115,23 @@ export function parseGroupReplyAllowlist(json: string | undefined): string[] {
   return parsed.map((jid) => validateGroupJid(jid, 'GROUP_REPLY_ALLOWLIST'));
 }
 
+// Reply groups to include in the digest: same shape as GROUP_ALLOWLIST. The name
+// becomes a digest heading, so it must be one plain line. Errors never include the value.
+export function parseDigestReplyGroups(json: string | undefined): { name: string; jid: string }[] {
+  let parsed: unknown;
+  try { parsed = JSON.parse(json ?? '[]'); } catch { throw new Error(`DIGEST_REPLY_GROUPS must be JSON; ${JSON_ENV_HINT}`); }
+  const isGroup = (g: unknown): g is { name: string; jid: string } => typeof g === 'object' && g !== null
+    && typeof (g as { name?: unknown }).name === 'string' && typeof (g as { jid?: unknown }).jid === 'string';
+  if (!Array.isArray(parsed) || !parsed.every(isGroup)) {
+    throw new Error('DIGEST_REPLY_GROUPS must be a JSON array of objects with name and jid, e.g. [{"name":"Project","jid":"1203630000001@g.us"}] (not plain JID strings)');
+  }
+  return parsed.map((g) => {
+    const name = g.name.trim();
+    if (!/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]{1,100}$/u.test(name)) throw new Error('DIGEST_REPLY_GROUPS names must be 1-100 characters on one line');
+    return { name, jid: validateGroupJid(g.jid, 'DIGEST_REPLY_GROUPS') };
+  });
+}
+
 // Per-group reply cap: at most N sends into one reply group per 10 minutes.
 export const GROUP_REPLY_WINDOW_MS = 10 * 60 * 1000;
 export const DEFAULT_GROUP_REPLY_MAX_PER_WINDOW = 3;
@@ -144,6 +163,7 @@ export async function loadConfig(env: NodeJS.ProcessEnv = process.env, file?: st
     briefRecipient: parseBriefRecipient(get('BRIEF_RECIPIENT')),
     briefGroupAllowlist: parseBriefGroupAllowlist(get('BRIEF_GROUP_ALLOWLIST', '[]')),
     groupReplyAllowlist: parseGroupReplyAllowlist(get('GROUP_REPLY_ALLOWLIST', '[]')),
+    digestReplyGroups: parseDigestReplyGroups(get('DIGEST_REPLY_GROUPS', '[]')),
     groupReplyBotName: get('GROUP_REPLY_BOT_NAME', '').trim() || get('BOT_NAME', 'orca'),
     groupReplyMaxPerWindow: number('GROUP_REPLY_MAX_PER_WINDOW', get('GROUP_REPLY_MAX_PER_WINDOW', String(DEFAULT_GROUP_REPLY_MAX_PER_WINDOW)), DEFAULT_GROUP_REPLY_MAX_PER_WINDOW),
     briefMaxAgeHours: number('BRIEF_MAX_AGE_HOURS', get('BRIEF_MAX_AGE_HOURS', '6'), 6),
@@ -202,6 +222,13 @@ export function validateConfig(config: GatewayConfig): void {
     if (monitored.has(normalizeJid(jid))) throw new Error('GROUP_ALLOWLIST and GROUP_REPLY_ALLOWLIST must not overlap: a monitored group is read-only and never gets replies');
   }
   if (replyGroups.length > 0 && config.ownerJids.length === 0) throw new Error('GROUP_REPLY_ALLOWLIST requires OWNER_JIDS: only owner mentions are answered');
+  // Digest opt-in for reply groups: only a group that already stores context can be listed.
+  const digestReplyJids = (config.digestReplyGroups ?? []).map((g) => validateGroupJid(g.jid, 'DIGEST_REPLY_GROUPS'));
+  if (new Set(digestReplyJids).size !== digestReplyJids.length) throw new Error('DIGEST_REPLY_GROUPS must not contain duplicates');
+  const replySet = new Set(replyGroups.map((j) => normalizeJid(j)));
+  if (digestReplyJids.some((jid) => !replySet.has(jid))) {
+    throw new Error('DIGEST_REPLY_GROUPS may only list groups that are also in GROUP_REPLY_ALLOWLIST; for a read-only group use GROUP_ALLOWLIST instead');
+  }
   const cap = config.groupReplyMaxPerWindow ?? DEFAULT_GROUP_REPLY_MAX_PER_WINDOW;
   if (!Number.isInteger(cap) || cap < 1 || cap > MAX_GROUP_REPLY_MAX_PER_WINDOW) {
     throw new Error(`GROUP_REPLY_MAX_PER_WINDOW must be an integer between 1 and ${MAX_GROUP_REPLY_MAX_PER_WINDOW}`);

@@ -47,6 +47,7 @@ Column "Req": **R** required for real use; **R-if** required under the stated co
 | Variable | Req | Default | Accepted values / bounds | Example | Feature |
 | --- | --- | --- | --- | --- | --- |
 | `GROUP_ALLOWLIST` | O | `[]` | JSON array of **objects** `{"name": ..., "jid": ...}`; each `jid` must match `<digits and dashes>@g.us`. Plain JID strings are rejected. Single-quote the value. | `'[{"name":"Team","jid":"1203630xxxxxxxxx@g.us"}]'` | Group ingest, digest (read-only) |
+| `DIGEST_REPLY_GROUPS` | O | `[]` | JSON array of **objects** `{"name": ..., "jid": ...}`. Every `jid` must also be in `GROUP_REPLY_ALLOWLIST`; no duplicates. `name` is the heading in the digest: 1-100 characters, one line. Single-quote the value. **Their text then reaches everyone who gets the brief** ([group-modes.md](group-modes.md#reply-groups-in-the-digest)). | `'[{"name":"Project","jid":"1203630xxxxxxxxx@g.us"}]'` | Digest of reply groups |
 | `DIGEST_HOURS` | O | `24` | Positive number (hours). Window when there is no watermark; also the hourly refresh window. | `24` | Digest |
 | `TIMEZONE` | O | `Asia/Jakarta` | IANA zone name (`Asia/Jakarta`, `UTC`). The default is `Asia/Jakarta`; it is configurable, so set your own. Validated at startup: an invalid name fails with exit `2`. | `Asia/Jakarta` | Digest, brief (07:00 reference), F5 timestamps |
 
@@ -105,6 +106,7 @@ Used by `watch` only; see [watchdog.md](watchdog.md).
 - A group `BRIEF_RECIPIENT` must be listed in `BRIEF_GROUP_ALLOWLIST`.
 - `TIMEZONE` must be a valid IANA name.
 - `BRIEF_GROUP_ALLOWLIST` and `GROUP_REPLY_ALLOWLIST` **may** contain the same group (the usual setup: one private assistant group for both).
+- Every `DIGEST_REPLY_GROUPS` group must be in `GROUP_REPLY_ALLOWLIST`. It does not relax the overlap rule: a group is either monitored or a reply group.
 - `GROUP_REPLY_ALLOWLIST` non-empty requires `OWNER_JIDS` (only owner mentions are answered), at most 3 groups, no duplicates.
 - `WHATSAPP_ADAPTER=baileys` requires `OWNER_JIDS`.
 - `BOT_NAME` and `GROUP_REPLY_BOT_NAME` use one validator (see Required minimum). An empty `GROUP_REPLY_BOT_NAME` means "same as `BOT_NAME`".
@@ -128,4 +130,5 @@ This gives DMs only. Add the brief and F5 blocks from [`.env.example`](../.env.e
 - [ ] Brief wanted? `BRIEF_RECIPIENT` (and `BRIEF_GROUP_ALLOWLIST` if it is a group); learn JIDs with `groups --json`
 - [ ] Digest wanted? `GROUP_ALLOWLIST` as objects
 - [ ] F5 wanted? `GROUP_REPLY_ALLOWLIST` and, for any non-owner group, `GROUP_REPLY_BOT_NAME`
+- [ ] A reply group in the daily digest too? `DIGEST_REPLY_GROUPS` as objects
 - [ ] Everything else: leave the defaults

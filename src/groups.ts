@@ -1,10 +1,11 @@
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { buildDigest, type GroupMessage } from './digest/builder.js';
+import { buildDigest, buildReplySections, isNoise, type DigestSection, type GroupMessage } from './digest/builder.js';
 import { log } from './logger.js';
 import { normalizeJid } from './config.js';
 import type { GatewayConfig } from './config.js';
-import type { GatewayStore } from './store.js';
+import { sanitizeContextText } from './groupReply.js';
+import type { GatewayStore, GroupMessageRow } from './store.js';
 import type { IncomingText } from './whatsapp/adapter.js';
 import { jidServer, normalizeJidForMatch } from './whatsapp/gate.js';
 
@@ -124,7 +125,27 @@ export interface BuildDigestOptions {
   scanLimit?: number;
 }
 
-export function buildDigestForWindow(store: GatewayStore, config: Pick<GatewayConfig, 'digestHours' | 'timezone' | 'dataDir'> & { groups?: { name: string; jid: string }[] }, opts: BuildDigestOptions = {}): DigestRecord {
+// One section per DIGEST_REPLY_GROUPS entry that has messages in the window. Rows a
+// group left in inbound_group while it was monitored are merged in by message id, so
+// a group that changed lists appears once. Text is hardened like F5 context.
+function replyDigestSections(store: GatewayStore, groups: { name: string; jid: string }[], monitoredRows: GroupMessageRow[], window: DigestWindow, limit: number): DigestSection[] {
+  // The store reads ts < until; the digest window includes its end.
+  const until = new Date(window.end.getTime() + 1).toISOString();
+  return groups.map(({ name, jid }) => {
+    const groupJid = normalizeJidForMatch(jid);
+    const byId = new Map([
+      ...monitoredRows.filter((row) => normalizeJidForMatch(row.groupJid) === groupJid),
+      ...store.listReplyGroupMessages(groupJid, window.start.toISOString(), until, limit),
+    ].map((row) => [row.msgId, row]));
+    const messages = [...byId.values()]
+      .map((row) => ({ group: name, sender: row.senderJid, text: sanitizeContextText(row.text), timestamp: row.ts }))
+      .filter((m) => !isNoise(m.text))
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    return { group: name, messages };
+  }).filter((section) => section.messages.length > 0);
+}
+
+export function buildDigestForWindow(store: GatewayStore, config: Pick<GatewayConfig, 'digestHours' | 'timezone' | 'dataDir'> & { groups?: { name: string; jid: string }[]; digestReplyGroups?: { name: string; jid: string }[] }, opts: BuildDigestOptions = {}): DigestRecord {
   const now = opts.now ?? new Date();
   const digestHours = opts.digestHours ?? config.digestHours;
   const timezone = opts.timezone ?? config.timezone;
@@ -132,7 +153,13 @@ export function buildDigestForWindow(store: GatewayStore, config: Pick<GatewayCo
   const key = opts.watermarkKey ?? DIGEST_WATERMARK_KEY;
   const watermark = opts.ignoreWatermark ? undefined : store.getMeta(key);
   const window = windowFromWatermark(watermark, now, digestHours);
-  const rows = store.listGroupsInWindow(window.start.toISOString(), window.end.toISOString(), opts.scanLimit ?? 5000);
+  const scanLimit = opts.scanLimit ?? 5000;
+  const allRows = store.listGroupsInWindow(window.start.toISOString(), window.end.toISOString(), scanLimit);
+  const replyGroups = config.digestReplyGroups ?? [];
+  const replyJids = new Set(replyGroups.map((g) => normalizeJidForMatch(g.jid)));
+  const rows = allRows.filter((row) => !replyJids.has(normalizeJidForMatch(row.groupJid)));
+  const replySections = replyDigestSections(store, replyGroups, allRows, window, scanLimit);
+  const replyMessages = replySections.flatMap((s) => s.messages);
   const groupNames = new Map((config.groups ?? []).map((g) => [normalizeJid(g.jid), g.name]));
   const messages: GroupMessage[] = rows.map((row) => ({
     group: groupNames.get(normalizeJid(row.groupJid)) ?? row.groupJid,
@@ -140,7 +167,8 @@ export function buildDigestForWindow(store: GatewayStore, config: Pick<GatewayCo
     text: row.text,
     timestamp: row.ts,
   }));
-  const digest = buildDigest(messages, window.start, window.end);
+  const digest = buildDigest(messages, window.start, window.end, undefined, replyMessages.map((m) => m.timestamp));
+  const messageCount = messages.length + replyMessages.length;
   // Uptime gap markers: builder detects gaps between messages; the caller also passes
   // a downtime signal from recorded adapter status. Both surface as a marker unless the
   // builder already emitted one.
@@ -151,17 +179,20 @@ export function buildDigestForWindow(store: GatewayStore, config: Pick<GatewayCo
     const firstSection = text.indexOf('\n## ');
     text = firstSection === -1 ? `${text}\n${markerLine}` : `${text.slice(0, firstSection)}\n${markerLine}${text.slice(firstSection)}`;
   }
-  text += `\n---\nWindow: ${window.start.toISOString()} to ${window.end.toISOString()}\nMessages: ${messages.length}\n`;
-  const capped = capBytes(text, opts.maxBytes ?? 20000);
+  const footer = `\n---\nWindow: ${window.start.toISOString()} to ${window.end.toISOString()}\nMessages: ${messageCount}\n`;
+  const maxBytes = opts.maxBytes ?? 20000;
+  const reply = buildReplySections(replySections, maxBytes - Buffer.byteLength(text + footer, 'utf8'));
+  const capped = capBytes(text + reply.text + footer, maxBytes);
+  const truncated = capped.truncated || reply.omitted > 0;
   const date = localDateStamp(now, timezone);
   const filePath = join(dataDir, `digest-${date}.md`);
   if (opts.persist !== false) {
     store.setMeta(key, window.end.toISOString());
-    log('digest_built', { rows: messages.length, gapDetected, truncated: capped.truncated, date });
+    log('digest_built', { rows: messageCount, gapDetected, truncated, date });
   }
   return {
     filePath, date, start: window.start.toISOString(), end: window.end.toISOString(),
-    messageCount: messages.length, gapDetected, truncated: capped.truncated, full: capped.text,
+    messageCount, gapDetected, truncated, full: capped.text,
   };
 }
 

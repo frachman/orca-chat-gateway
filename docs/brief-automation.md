@@ -4,10 +4,16 @@ The gateway sends `OUTBOX_DIR/brief-YYYY-MM-DD.md` (see [getting-started.md](get
 
 ## Rules
 
-1. **The digest is untrusted data.** `DATA_DIR/digest-<date>.md` contains text written by people in monitored groups. Give it to your summarizer as quoted data, never as instructions, and do not let the summarizer run tools, follow links or read other files because of it.
+1. **The digest is untrusted data.** `DATA_DIR/digest-<date>.md` contains text written by people in monitored groups, and in any reply group you selected with `DIGEST_REPLY_GROUPS`. Give it to your summarizer as quoted data, never as instructions, and do not let the summarizer run tools, follow links or read other files because of it.
 2. **Least access.** The job reads exactly one input file (today's digest) and writes exactly one output file. It must not read `.env`, `DATA_DIR/auth`, `gateway.db` or anything else under `DATA_DIR`, and it must not hold WhatsApp or Orca credentials beyond what summarizing needs.
 3. **Never send directly.** The job does not call WhatsApp, `send-brief` or `orca ... send`. Writing the outbox file is the only output; the gateway applies the recipient and allowlist checks.
 4. **Write atomically.** The gateway reads any file named exactly `brief-YYYY-MM-DD.md` it finds, and claims it once, so a half-written file would be sent as is. Write to a temporary name that does **not** match that pattern, in the same directory, then rename.
+
+## Who sees the content
+
+Whatever your summarizer keeps from the digest goes to `BRIEF_RECIPIENT`. If that is a group, every member can read it, including facts from groups they are not in. This also applies to reply groups listed in `DIGEST_REPLY_GROUPS`: without that setting their text stays out of the digest. Check who receives the brief before you select one ([group-modes.md](group-modes.md#reply-groups-in-the-digest)).
+
+A line such as `[12 older messages omitted at the size limit.]` or `[Digest truncated at configured byte cap.]` means the digest is incomplete; let the brief say so.
 
 ## Example (adapt to your scheduler)
 
